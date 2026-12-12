@@ -61,7 +61,7 @@ func TestWorkerPanicReturnsJobToFailed(t *testing.T) {
 			return nil, errors.New("injected")
 		},
 	}
-	svc.resize(1)
+	svc.startWorkers(1)
 	defer svc.Shutdown()
 	svc.signal()
 	deadline := time.Now().Add(3 * time.Second)
@@ -132,7 +132,7 @@ func TestRunReadyReclaimsExpiredLease(t *testing.T) {
 	}
 }
 
-func TestSuccessfulDurableWorkersAndReload(t *testing.T) {
+func TestSuccessfulDurableWorkers(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
@@ -199,16 +199,82 @@ func TestSuccessfulDurableWorkersAndReload(t *testing.T) {
 		t.Fatalf("verify healthy=%v lease=%d", svc.VerificationHealthy(), svc.VerificationLeaseSeconds())
 	}
 	svc.TriggerVerification(id)
-	svc.Shutdown()
-	cfg.StampWorkers = 2
-	svc = New(config.NewManager(cfg, nil), st)
-	svc.Reload()
-	svc.Shutdown()
-	cfg.StampWorkers = 1
-	svc = New(config.NewManager(cfg, nil), st)
-	svc.Reload()
 	if err := svc.Retry(id); err == nil {
 		t.Fatal("completed jobs should not retry")
+	}
+}
+
+func TestShutdownPreservesInterruptedStampAttempt(t *testing.T) {
+	for _, kind := range []string{"tsa", "ots"} {
+		t.Run(kind, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.DataDir = filepath.Join(t.TempDir(), "data")
+			if err := cfg.EnsureDirs(); err != nil {
+				t.Fatal(err)
+			}
+			st, err := store.Open(cfg.DBPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = st.Close() }()
+			id, err := st.Insert(&store.Location{User: "u", Device: "d", Tst: 1, Lat: 1, Lon: 2, Payload: []byte(`{}`), Digest: make([]byte, 32)}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == "ots" {
+				now := time.Now()
+				job, err := st.ClaimStampJob(now.Unix(), "setup", now.Add(time.Minute).Unix())
+				if err != nil || job == nil || job.Kind != "tsa" {
+					t.Fatalf("claim=%+v err=%v", job, err)
+				}
+				ts := now.Unix()
+				if err := st.CompleteStampJob(job, "ok", &ts); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			entered := make(chan struct{})
+			svc := &Service{cfg: config.NewManager(cfg, nil), store: st, ctx: ctx, cancel: cancel, wake: worker.NewSignal(), heartbeat: worker.NewHeartbeat(time.Now)}
+			svc.tsaStamp = func(ctx context.Context, _ *config.Config, _ [32]byte) (*tsa.Result, error) {
+				close(entered)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			svc.otsStamp = func(ctx context.Context, _ *config.Config, _ [32]byte) ([]byte, error) {
+				close(entered)
+				<-ctx.Done()
+				return ots.New([]string{"http://127.0.0.1:1"}).Stamp(ctx, [32]byte{})
+			}
+			svc.startWorkers(1)
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				cancel()
+				_ = worker.Wait(t.Context(), &svc.wg)
+				t.Fatal("worker did not start")
+			}
+			if err := svc.ShutdownContext(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.RecoverStampJobs(1); err != nil {
+				t.Fatal(err)
+			}
+			jobs, err := st.ListLocationStampJobs(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, job := range jobs {
+				if job.Kind == kind && (job.State != "queued" || job.Attempts != 0 || job.LeaseOwner != "") {
+					t.Fatalf("interrupted job=%+v", job)
+				}
+			}
+			now := time.Now()
+			job, err := st.ClaimStampJob(now.Unix(), "next", now.Add(time.Minute).Unix())
+			if err != nil || job == nil || job.Kind != kind || job.Attempts != 1 {
+				t.Fatalf("reclaimed=%+v err=%v", job, err)
+			}
+		})
 	}
 }
 

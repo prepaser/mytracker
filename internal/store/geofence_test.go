@@ -168,9 +168,6 @@ func TestTimelineJobLifecycle(t *testing.T) {
 	if n, err := st.TimelineJobCount(); err != nil || n != 0 {
 		t.Fatalf("jobs=%d err=%v", n, err)
 	}
-	if err = st.EnqueueAllTimelines(); err != nil {
-		t.Fatal(err)
-	}
 	if err = st.RecoverTimelineJobs(time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}

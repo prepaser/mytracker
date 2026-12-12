@@ -484,7 +484,7 @@ func TestManagerUpdateWithSessionRevocation(t *testing.T) {
 	cfg := managerTestConfig(t)
 	store := seedSettingsStore(t, cfg)
 	mgr := config.NewManager(cfg, store)
-	if _, err := mgr.UpdateWithSessionRevocation(func(s *config.Settings) error {
+	if _, err := mgr.UpdateIfRevision("", config.UpdateOptions{RevokeSessions: true}, func(s *config.Settings) error {
 		s.SessionDays = 14
 		return nil
 	}); err != nil {
@@ -690,19 +690,21 @@ type memorySettingsStore struct {
 	initializeAfterCallbackErr error
 	saveCalls                  int
 	revoked                    bool
+	rebuild                    bool
 }
 
 func (s *memorySettingsStore) LoadSettings() ([]byte, error) {
 	return append([]byte(nil), s.data...), nil
 }
 
-func (s *memorySettingsStore) SaveSettings(data []byte, revoke bool) error {
+func (s *memorySettingsStore) SaveSettings(data []byte, revoke, rebuild bool) error {
 	s.saveCalls++
 	if s.saveErr != nil {
 		return s.saveErr
 	}
 	s.data = append([]byte(nil), data...)
 	s.revoked = revoke
+	s.rebuild = rebuild
 	return nil
 }
 

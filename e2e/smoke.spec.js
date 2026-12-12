@@ -284,6 +284,46 @@ test('timeline cursor pages keep their range and open custom map periods', async
   await accessible(page);
 });
 
+test('timeline keeps stale pages from navigating after a filter change fails', async ({ page }) => {
+  const requests = [];
+  let failReset = false;
+  let failPage = false;
+  await page.route('**/api/timeline?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    requests.push(query);
+    if (query.has('cursor') ? failPage : failReset) {
+      return route.fulfill({ status: 500, json: { error: { message: 'Timeline unavailable' } } });
+    }
+    return route.fulfill({ json: {
+      summary: { total_segments: 101 },
+      segments: [{ id: 1, kind: 'trip', user: 'fixture', device: 'phone', start_tst: 1, end_tst: 2 }],
+      next_cursor: query.has('cursor') ? 'third-page' : 'second-page'
+    } });
+  });
+  await page.goto('/timeline?hours=0');
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const previous = page.getByRole('button', { name: 'Previous', exact: true });
+  await expect(next).toBeEnabled();
+  failPage = true;
+  await next.click();
+  await expect(page.locator('#timeline-list')).toHaveAttribute('data-state', 'stale');
+  await expect(next).toBeEnabled();
+  failPage = false;
+  await next.click();
+  await expect(page.locator('#timeline-page')).toHaveText('Page 2');
+  failReset = true;
+  await page.getByLabel('Period').selectOption('24');
+  await expect(page.locator('#timeline-list')).toHaveAttribute('data-state', 'stale');
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeDisabled();
+  expect(requests.at(-1).has('cursor')).toBe(false);
+  failReset = false;
+  await page.locator('#timeline-changed-refresh').click();
+  await expect(page.locator('#timeline-page')).toHaveText('Page 1');
+  await expect(next).toBeEnabled();
+  expect(requests.at(-1).has('cursor')).toBe(false);
+});
+
 test.describe('map custom periods across DST', () => {
   test.use({ timezoneId: 'America/New_York' });
 

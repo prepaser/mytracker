@@ -21,7 +21,7 @@ The default configuration path is `config.toml`. Use `-config <path>` to select 
 | `share_rate_limit` | `120` | Share link requests per window, by client IP |
 | `share_rate_window` | `1m` | Share link rate-limit window |
 | `stamp_workers` | `4` | Concurrent TSA/OTS stamp workers |
-| `stamp_retries` | `3` | Maximum attempts per stamp job, including the initial attempt |
+| `stamp_retries` | `3` | Maximum attempts per stamp job, including the initial attempt. A graceful shutdown returns an interrupted attempt to the queue while its lease is valid. |
 | `log_level` | `info` | slog level (`debug`, `info`, `warn`, `error`) |
 | `rate_limit_max_ips` | `10000` | Maximum distinct IPs tracked by rate limiters |
 | `trusted_proxies` | _(empty)_ | Proxy IPs/CIDRs allowed to supply forwarded headers; loopback is always trusted |

@@ -136,6 +136,53 @@ func TestFailStampJobUsesRaisedAttemptLimit(t *testing.T) {
 	}
 }
 
+func TestReleaseStampJobRequiresCurrentLease(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "release.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	id, err := st.Insert(&Location{User: "u", Device: "d", Tst: 1, Payload: []byte(`{}`), Digest: []byte{1}}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`UPDATE stamp_jobs SET state='done' WHERE location_id=? AND kind='ots'`, id); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	job, err := st.ClaimStampJob(now, "owner", now+90)
+	if err != nil || job == nil {
+		t.Fatalf("claim=%+v err=%v", job, err)
+	}
+	stale := *job
+	stale.LeaseOwner = "stale"
+	if err := st.ReleaseStampJob(&stale); !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("stale release=%v", err)
+	}
+	if retry, err := st.FailStampJob(job, errors.New("timeout")); err != nil || !retry {
+		t.Fatalf("retry=%t err=%v", retry, err)
+	}
+	job, err = st.ClaimStampJob(now+10, "owner", now+90)
+	if err != nil || job == nil || job.Attempts != 2 {
+		t.Fatalf("second claim=%+v err=%v", job, err)
+	}
+	if err := st.ReleaseStampJob(job); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := st.ListLocationStampJobs(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range jobs {
+		if item.ID == job.ID && (item.State != "queued" || item.Attempts != 1 || item.LeaseOwner != "") {
+			t.Fatalf("released=%+v", item)
+		}
+	}
+	if err := st.ReleaseStampJob(job); !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("second release=%v", err)
+	}
+}
+
 func TestClaimDigestFailureDoesNotStrandJob(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

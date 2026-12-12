@@ -14,7 +14,7 @@ import (
 
 type SettingsStore interface {
 	LoadSettings() ([]byte, error)
-	SaveSettings([]byte, bool) error
+	SaveSettings(data []byte, revokeSessions, rebuildTimelines bool) error
 	InitializeSettings(func() ([]byte, error)) ([]byte, bool, error)
 }
 
@@ -123,27 +123,16 @@ func (m *Manager) RemoveInitialPassword() error {
 	return RemoveInitialPassword(m.Snapshot().DataDir)
 }
 
+type UpdateOptions struct {
+	RevokeSessions   bool
+	RebuildTimelines bool
+}
+
 func (m *Manager) Update(fn func(*Settings) error) (*Config, error) {
-	return m.update(fn, false)
+	return m.UpdateIfRevision("", UpdateOptions{}, fn)
 }
 
-func (m *Manager) UpdateIfRevision(revision string, fn func(*Settings) error) (*Config, error) {
-	return m.updateIfRevision(revision, fn, false)
-}
-
-func (m *Manager) UpdateWithSessionRevocation(fn func(*Settings) error) (*Config, error) {
-	return m.update(fn, true)
-}
-
-func (m *Manager) UpdateWithSessionRevocationIfRevision(revision string, fn func(*Settings) error) (*Config, error) {
-	return m.updateIfRevision(revision, fn, true)
-}
-
-func (m *Manager) update(fn func(*Settings) error, revoke bool) (*Config, error) {
-	return m.updateIfRevision("", fn, revoke)
-}
-
-func (m *Manager) updateIfRevision(revision string, fn func(*Settings) error, revoke bool) (*Config, error) {
+func (m *Manager) UpdateIfRevision(revision string, opts UpdateOptions, fn func(*Settings) error) (*Config, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if revision != "" && revision != m.cfg.SettingsRevision() {
@@ -160,7 +149,9 @@ func (m *Manager) updateIfRevision(revision string, fn func(*Settings) error, re
 	if err != nil {
 		return nil, err
 	}
-	if err := m.store.SaveSettings(data, revoke); err != nil {
+	rebuild := opts.RebuildTimelines || m.cfg.StayRadiusM != next.StayRadiusM ||
+		m.cfg.StayMinDuration != next.StayMinDuration || m.cfg.TripGap != next.TripGap
+	if err := m.store.SaveSettings(data, opts.RevokeSessions, rebuild); err != nil {
 		return nil, err
 	}
 	m.cfg = next

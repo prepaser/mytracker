@@ -120,6 +120,17 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     await expect(page.locator('html')).toHaveAttribute('data-theme', initialTheme);
     await page.locator('#roots-file').setInputFiles(path.join(fixtureDir, 'roots.pem'));
     await expect(page.locator('#roots-state')).toHaveText('roots.pem');
+    await page.locator('#roots-file').setInputFiles({ name: 'empty.pem', mimeType: 'text/plain', buffer: Buffer.alloc(0) });
+    await expect(page.locator('#roots-state')).toHaveText('Not configured');
+    await expect(page.locator('#roots-error')).toContainText('trust roots file is empty');
+    await page.locator('#roots-file').setInputFiles({ name: 'blank.pem', mimeType: 'text/plain', buffer: Buffer.from(' \n\t') });
+    await page.locator('#archive-file').setInputFiles(path.join(fixtureDir, 'fixture.zip'));
+    await page.locator('#verify-button').click();
+    await expect(page.locator('#roots-error')).toContainText('trust roots file is empty');
+    await expect(page.locator('#roots-file')).toBeFocused();
+    await expect(page.locator('#roots-state')).toHaveText('Not configured');
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#verify-button')).toBeEnabled();
     await page.locator('#roots-file').setInputFiles({
       name: 'oversized.pem',
       mimeType: 'application/x-pem-file',

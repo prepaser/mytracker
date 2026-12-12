@@ -18,14 +18,14 @@ func TestSaveSettingsAndRevokeSessionsAreAtomic(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	old := []byte(`{"name":"old"}`)
-	if err := st.SaveSettings(old, false); err != nil {
+	if err := st.SaveSettings(old, false, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateSession("first", 1, 100); err != nil {
 		t.Fatal(err)
 	}
 	updated := []byte(`{"name":"updated"}`)
-	if err := st.SaveSettings(updated, true); err != nil {
+	if err := st.SaveSettings(updated, true, false); err != nil {
 		t.Fatal(err)
 	}
 	data, err := st.LoadSettings()
@@ -46,7 +46,7 @@ func TestSaveSettingsAndRevokeSessionsAreAtomic(t *testing.T) {
 	if _, err := st.db.Exec(`CREATE TRIGGER reject_session_delete BEFORE DELETE ON admin_sessions BEGIN SELECT RAISE(ABORT, 'blocked'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSettings([]byte(`{"name":"rejected"}`), true); err == nil {
+	if err := st.SaveSettings([]byte(`{"name":"rejected"}`), true, false); err == nil {
 		t.Fatal("save succeeded despite session deletion failure")
 	}
 	data, err = st.LoadSettings()

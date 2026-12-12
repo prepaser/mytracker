@@ -1,7 +1,8 @@
 package web_test
 
 import (
-	"errors"
+	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,91 +10,72 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/prepaser/mytracker/internal/config"
+	"github.com/prepaser/mytracker/internal/store"
 	"github.com/prepaser/mytracker/internal/testutil"
 )
 
-type settingsRetryTimeline struct {
-	calls  int
-	onLoad func()
-}
-
-func (r *settingsRetryTimeline) Reload() error {
-	r.calls++
-	if r.calls == 1 {
-		if r.onLoad != nil {
-			r.onLoad()
-		}
-		return errors.New("transient enqueue failure")
-	}
-	return nil
-}
-
-func (*settingsRetryTimeline) Wake()         {}
-func (*settingsRetryTimeline) Healthy() bool { return true }
-
-func TestSettingsRetryUsesCommittedRevisionAfterTimelineFailure(t *testing.T) {
-	_, _, _, _, server, _ := testutil.Setup(t)
-	reload := &settingsRetryTimeline{}
-	server.Timeline = reload
-	handler := server.Handler()
-	cookie := login(t, handler)
-	csrf := csrfToken(t, handler, cookie)
-	cfg, revision := server.Cfg.SnapshotWithRevision()
-	form := settingsRetryForm(csrf, revision, cfg.TSAURL)
-	save := settingsRetrySave(handler, cookie, form)
-
-	first := save()
-	if first.Code != http.StatusInternalServerError || server.Cfg.Snapshot().StayRadiusM != 225 {
-		t.Fatalf("status=%d radius=%d", first.Code, server.Cfg.Snapshot().StayRadiusM)
-	}
-	returned := settingsRetryRevision(t, first.Body.String())
-	_, current := server.Cfg.SnapshotWithRevision()
-	if returned != current {
-		t.Fatalf("returned revision=%q current=%q", returned, current)
-	}
-	form.Set("settings_revision", returned)
-	second := save()
-	if second.Code != http.StatusSeeOther || reload.calls != 2 {
-		t.Fatalf("retry status=%d reload_calls=%d", second.Code, reload.calls)
-	}
-}
-
-func TestSettingsRetryPreservesConflictAfterConcurrentSave(t *testing.T) {
-	_, _, _, _, server, _ := testutil.Setup(t)
-	reload := &settingsRetryTimeline{}
-	reload.onLoad = func() {
-		if _, err := server.Cfg.Update(func(next *config.Settings) error {
-			next.TileURL = "https://concurrent.example/{z}/{x}/{y}.png"
-			return nil
-		}); err != nil {
-			t.Fatalf("concurrent settings update: %v", err)
-		}
-	}
-	server.Timeline = reload
-	handler := server.Handler()
-	cookie := login(t, handler)
-	csrf := csrfToken(t, handler, cookie)
-	cfg, revision := server.Cfg.SnapshotWithRevision()
-	form := settingsRetryForm(csrf, revision, cfg.TSAURL)
-	save := settingsRetrySave(handler, cookie, form)
-
-	first := save()
-	if first.Code != http.StatusInternalServerError {
-		t.Fatalf("first status=%d", first.Code)
-	}
-	returned := settingsRetryRevision(t, first.Body.String())
-	_, current := server.Cfg.SnapshotWithRevision()
-	if returned == current {
-		t.Fatal("post-commit response used the concurrent save's revision")
-	}
-	form.Set("settings_revision", returned)
-	second := save()
-	if second.Code != http.StatusConflict || reload.calls != 1 {
-		t.Fatalf("retry status=%d reload_calls=%d", second.Code, reload.calls)
-	}
-	if got := server.Cfg.Snapshot().TileURL; got != "https://concurrent.example/{z}/{x}/{y}.png" {
-		t.Fatalf("concurrent settings overwritten: %q", got)
+func TestSettingsRetryAfterTimelineQueueFailure(t *testing.T) {
+	for _, path := range []string{"/settings", "/api/settings"} {
+		t.Run(path, func(t *testing.T) {
+			cfg, st, _, _, server, _ := testutil.Setup(t)
+			h := server.Handler()
+			cookie := login(t, h)
+			before, revision := server.Cfg.SnapshotWithRevision()
+			form := settingsRetryForm(csrfToken(t, h, cookie), revision, before.TSAURL)
+			form.Set("active_tab", "proofs")
+			if _, err := st.Insert(&store.Location{User: "alice", Device: "phone", Tst: 123, Payload: []byte(`{}`), Digest: make([]byte, 32)}); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", cfg.DBPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			if _, err = db.Exec(`DELETE FROM timeline_rebuild_jobs;
+				CREATE TRIGGER reject_rebuild BEFORE INSERT ON timeline_rebuild_jobs BEGIN SELECT RAISE(ABORT, 'queue unavailable'); END`); err != nil {
+				t.Fatal(err)
+			}
+			save := settingsRetrySave(h, cookie, form)
+			if path == "/api/settings" {
+				save = func() *httptest.ResponseRecorder { return apiSettingsRequest(h, cookie, form) }
+			}
+			first := save()
+			if first.Code != http.StatusInternalServerError || server.Cfg.Snapshot().SettingsRevision() != revision {
+				t.Fatalf("status=%d or settings changed on queue failure", first.Code)
+			}
+			if path == "/api/settings" {
+				var response settingsAPIResponse
+				if err := json.Unmarshal(first.Body.Bytes(), &response); err != nil {
+					t.Fatal(err)
+				}
+				if response.Error.Committed || response.Error.SettingsRevision != revision {
+					t.Fatalf("unexpected error: %+v", response.Error)
+				}
+			} else if got := settingsRetryRevision(t, first.Body.String()); got != revision {
+				t.Fatalf("revision=%q", got)
+			}
+			stored, err := st.LoadSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := before.ApplySettings(stored); err != nil || before.SettingsRevision() != revision {
+				t.Fatalf("stored settings changed after rollback: %v", err)
+			}
+			if _, err = db.Exec("DROP TRIGGER reject_rebuild"); err != nil {
+				t.Fatal(err)
+			}
+			second := save()
+			want := http.StatusSeeOther
+			if path == "/api/settings" {
+				want = http.StatusOK
+			}
+			if second.Code != want || server.Cfg.Snapshot().StayRadiusM != 225 {
+				t.Fatalf("retry status=%d", second.Code)
+			}
+			if n, err := st.TimelineJobCount(); err != nil || n != 1 {
+				t.Fatalf("jobs=%d err=%v", n, err)
+			}
+		})
 	}
 }
 

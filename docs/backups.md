@@ -1,6 +1,6 @@
 # Backups and recovery
 
-mytracker stores verified ZIP bundles with the `.mtbackup` extension in `data_dir/backups/`. These are full server-state backups, not [location exports](../README.md#location-export).
+mytracker stores verified ZIP bundles with the `.mtbackup` extension in `data_dir/backups/`. These bundles preserve full server state. For [location exports](data-transfer.md#native-zip-export), use the native ZIP format.
 
 ## Bundle contents
 

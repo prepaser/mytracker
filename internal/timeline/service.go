@@ -44,13 +44,6 @@ func New(cfg *config.Manager, st *store.Store) *Service {
 	return s
 }
 
-func (s *Service) Reload() error {
-	if err := s.st.EnqueueAllTimelines(); err != nil {
-		return err
-	}
-	s.wake.Notify()
-	return nil
-}
 func (s *Service) Wake()         { s.wake.Notify() }
 func (s *Service) Healthy() bool { return s.heartbeat.Healthy(30 * time.Second) }
 func (s *Service) ShutdownContext(ctx context.Context) error {

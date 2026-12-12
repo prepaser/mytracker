@@ -114,8 +114,8 @@ func (s *Server) apiGPXImport(w http.ResponseWriter, r *http.Request) {
 	if r.MultipartForm != nil {
 		defer func() { _ = r.MultipartForm.RemoveAll() }()
 	}
-	user := strings.TrimSpace(r.FormValue("user"))
-	device := strings.TrimSpace(r.FormValue("device"))
+	user := r.FormValue("user")
+	device := r.FormValue("device")
 	if err := gpx.ValidateIdentity(user, device); err != nil {
 		jsonErr(w, err, 400)
 		return
@@ -170,6 +170,10 @@ func (s *Server) apiGPXExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := store.TrackFilter{User: r.URL.Query().Get("user"), Device: r.URL.Query().Get("device"), From: from, To: to}
+	if err := gpx.ValidateIdentityFilter(f.User, f.Device); err != nil {
+		jsonErr(w, err, http.StatusBadRequest)
+		return
+	}
 	snap, err := s.Store.BeginTrackSnapshotContext(prepareCtx, f)
 	if err != nil {
 		jsonErr(w, err, 500)

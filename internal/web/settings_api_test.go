@@ -114,35 +114,6 @@ func TestAPISettingsRevisionConflictRetainsSubmittedRevision(t *testing.T) {
 	}
 }
 
-func TestAPISettingsRetryUsesCommittedRevisionAfterTimelineFailure(t *testing.T) {
-	_, _, _, _, server, _ := testutil.Setup(t)
-	reload := &settingsRetryTimeline{}
-	server.Timeline = reload
-	handler := server.Handler()
-	cookie := login(t, handler)
-	cfg, revision := server.Cfg.SnapshotWithRevision()
-	form := settingsRetryForm(csrfToken(t, handler, cookie), revision, cfg.TSAURL)
-
-	first := apiSettingsRequest(handler, cookie, form)
-	var response settingsAPIResponse
-	if err := json.NewDecoder(first.Body).Decode(&response); err != nil {
-		t.Fatal(err)
-	}
-	if first.Code != http.StatusInternalServerError || !response.Error.Committed {
-		t.Fatalf("first response=%d %+v", first.Code, response)
-	}
-	_, committedRevision := server.Cfg.SnapshotWithRevision()
-	if response.Error.SettingsRevision != committedRevision {
-		t.Fatalf("returned revision=%q committed=%q", response.Error.SettingsRevision, committedRevision)
-	}
-
-	form.Set("settings_revision", response.Error.SettingsRevision)
-	second := apiSettingsRequest(handler, cookie, form)
-	if second.Code != http.StatusOK || reload.calls != 2 {
-		t.Fatalf("retry status=%d reload_calls=%d", second.Code, reload.calls)
-	}
-}
-
 func TestAPISettingsSaveFailureIsGenericAndDoesNotCommit(t *testing.T) {
 	_, st, _, _, server, _ := testutil.Setup(t)
 	handler := server.Handler()
@@ -174,7 +145,7 @@ type settingsAPISaveFailureStore struct {
 	err error
 }
 
-func (s *settingsAPISaveFailureStore) SaveSettings([]byte, bool) error {
+func (s *settingsAPISaveFailureStore) SaveSettings([]byte, bool, bool) error {
 	return s.err
 }
 

@@ -16,10 +16,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, errMsg string) {
 	cfg, revision := s.Cfg.SnapshotWithRevision()
-	s.settingsPageWithSnapshot(w, r, errMsg, cfg, revision, true)
-}
-
-func (s *Server) settingsPageWithSnapshot(w http.ResponseWriter, r *http.Request, errMsg string, cfg *config.Config, revision string, preserveSubmittedRevision bool) {
 	ids, _ := s.Store.ListIdentities()
 	shares, _ := s.Store.ListShares()
 	data := map[string]any{
@@ -62,13 +58,8 @@ func (s *Server) settingsPageWithSnapshot(w http.ResponseWriter, r *http.Request
 	if r.Method == http.MethodPost {
 		if err := r.ParseForm(); err == nil {
 			settingsDraft(data, r)
-			if preserveSubmittedRevision {
-				revision := r.FormValue("settings_revision")
-				if revision != "" {
-					data["SettingsRevision"] = revision
-				}
-			} else {
-				data["RegenPubPass"] = false
+			if submitted := r.FormValue("settings_revision"); submitted != "" {
+				data["SettingsRevision"] = submitted
 			}
 		}
 	}
@@ -113,27 +104,26 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var effects settingsEffects
-	var before config.Settings
-	update := s.Cfg.UpdateIfRevision
-	if r.FormValue("new_password") != "" {
-		update = s.Cfg.UpdateWithSessionRevocationIfRevision
+	tab := settingsTab(r)
+	opts := config.UpdateOptions{
+		RevokeSessions:   r.FormValue("new_password") != "",
+		RebuildTimelines: tab == "tracking",
 	}
-	updated, err := update(r.FormValue("settings_revision"), func(next *config.Settings) error {
-		before = *next
+	_, err := s.Cfg.UpdateIfRevision(r.FormValue("settings_revision"), opts, func(next *config.Settings) error {
 		var err error
 		effects, err = applySettingsForm(r, next)
 		return err
 	})
 	if err != nil {
 		if errors.Is(err, config.ErrRevisionConflict) {
-			s.settingsSaveError(w, r, "Settings changed in another tab. Reload before saving.", http.StatusConflict, nil)
+			s.settingsSaveError(w, r, "Settings changed in another tab. Reload before saving.", http.StatusConflict)
 			return
 		}
-		if r.URL.Path == "/api/settings" && !errors.Is(err, config.ErrInvalidSettings) && !errors.Is(err, errInvalidSettingsForm) {
+		if !errors.Is(err, config.ErrInvalidSettings) && !errors.Is(err, errInvalidSettingsForm) {
 			slog.Error("settings save failed", "request_id", w.Header().Get("X-Request-ID"), "err", err)
-			s.settingsSaveError(w, r, "internal error", http.StatusInternalServerError, nil)
+			s.settingsSaveError(w, r, "internal error", http.StatusInternalServerError)
 		} else {
-			s.settingsSaveError(w, r, err.Error(), http.StatusBadRequest, nil)
+			s.settingsSaveError(w, r, err.Error(), http.StatusBadRequest)
 		}
 		return
 	}
@@ -149,16 +139,11 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		s.Verification.ReloadVerification()
 	}
 	s.Maintenance.Reload()
-	if s.Timeline != nil && (settingsTab(r) == "tracking" || trackingSettingsChanged(before, updated.Settings)) {
-		if err := s.Timeline.Reload(); err != nil {
-			slog.Error("reload timeline failed")
-			s.events.Publish(store.Change{Topic: store.ChangeConfig})
-			s.settingsSaveError(w, r, "Settings saved, but timeline reload failed. Retry saving the tracking settings.", http.StatusInternalServerError, updated)
-			return
-		}
+	if s.Timeline != nil {
+		s.Timeline.Wake()
 	}
 	s.events.Publish(store.Change{Topic: store.ChangeConfig})
-	redirect := "/settings?saved=1#" + settingsTab(r)
+	redirect := "/settings?saved=1#" + tab
 	if r.URL.Path == "/api/settings" {
 		jsonOK(w, map[string]any{"data": map[string]string{"redirect": redirect}})
 		return
@@ -166,15 +151,11 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
-func (s *Server) settingsSaveError(w http.ResponseWriter, r *http.Request, message string, status int, committed *config.Config) {
+func (s *Server) settingsSaveError(w http.ResponseWriter, r *http.Request, message string, status int) {
 	if r.URL.Path == "/api/settings" {
 		detail := map[string]any{
 			"code": httpErrorCode(status), "message": message,
 			"request_id": w.Header().Get("X-Request-ID"), "settings_revision": r.FormValue("settings_revision"),
-		}
-		if committed != nil {
-			detail["settings_revision"] = committed.SettingsRevision()
-			detail["committed"] = true
 		}
 		jsonOKStatus(w, map[string]any{"error": detail}, status)
 		return
@@ -182,17 +163,7 @@ func (s *Server) settingsSaveError(w http.ResponseWriter, r *http.Request, messa
 	if status != http.StatusBadRequest {
 		w.WriteHeader(status)
 	}
-	if committed != nil {
-		s.settingsPageWithSnapshot(w, r, message, committed, committed.SettingsRevision(), false)
-	} else {
-		s.settingsPage(w, r, message)
-	}
-}
-
-func trackingSettingsChanged(before, after config.Settings) bool {
-	return before.StayRadiusM != after.StayRadiusM ||
-		before.StayMinDuration != after.StayMinDuration ||
-		before.TripGap != after.TripGap
+	s.settingsPage(w, r, message)
 }
 
 func settingsTab(r *http.Request) string {

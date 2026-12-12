@@ -199,7 +199,7 @@ func TestRestorePreservesBackupsWithInvalidCurrentSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := targetStore.SaveSettings([]byte(`{"unknown_setting":true}`), false); err != nil {
+	if err := targetStore.SaveSettings([]byte(`{"unknown_setting":true}`), false, false); err != nil {
 		_ = targetStore.Close()
 		t.Fatal(err)
 	}

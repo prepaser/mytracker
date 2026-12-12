@@ -53,7 +53,7 @@ func Setup(t *testing.T) (*config.Config, *store.Store, *stamp.Service, *owntrac
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSettings(data, false); err != nil {
+	if err := st.SaveSettings(data, false, false); err != nil {
 		t.Fatal(err)
 	}
 	cfgMgr := config.NewManager(cfg, st)

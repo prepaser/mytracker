@@ -891,6 +891,21 @@ func TestTimelineGeofenceAndGPXAPIs(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"imported":1`) {
 		t.Fatalf("gpx import=%d %s", rec.Code, rec.Body.String())
 	}
+	for _, identity := range []struct{ user, device string }{{" gpx ", "phone"}, {"gpx", " phone"}, {" ", "phone"}} {
+		var input bytes.Buffer
+		writer := multipart.NewWriter(&input)
+		part, err := writer.CreateFormFile("file", "track.gpx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = part.Write([]byte(`<gpx><trkpt lat="1" lon="2"><time>2026-01-01T00:01:00Z</time></trkpt></gpx>`))
+		_ = writer.WriteField("user", identity.user)
+		_ = writer.WriteField("device", identity.device)
+		_ = writer.Close()
+		if got := do(http.MethodPost, "/api/import/gpx", writer.FormDataContentType(), &input); got.Code != http.StatusBadRequest {
+			t.Fatalf("invalid import identity %+v: %d %s", identity, got.Code, got.Body.String())
+		}
+	}
 	var missing bytes.Buffer
 	missingWriter := multipart.NewWriter(&missing)
 	missingPart, _ := missingWriter.CreateFormFile("file", "track.gpx")
@@ -934,6 +949,14 @@ func TestTimelineGeofenceAndGPXAPIs(t *testing.T) {
 	}
 	if rec = do(http.MethodGet, "/api/export/gpx?user=gpx&device=phone", "", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "<trkpt") {
 		t.Fatalf("gpx export=%d %s", rec.Code, rec.Body.String())
+	}
+	for _, query := range []string{"user=+gpx+&device=phone", "user=gpx&device=+phone", "user=+", "device=%0A"} {
+		if got := do(http.MethodGet, "/api/export/gpx?"+query, "", nil); got.Code != http.StatusBadRequest {
+			t.Fatalf("invalid export filter %s: %d %s", query, got.Code, got.Body.String())
+		}
+	}
+	if got := do(http.MethodGet, "/api/export/gpx", "", nil); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "<trkpt") {
+		t.Fatalf("unfiltered export=%d %s", got.Code, got.Body.String())
 	}
 	if rec = do(http.MethodDelete, fmt.Sprintf("/api/geofences/%d", fence.ID), "application/x-www-form-urlencoded", nil); rec.Code != 200 {
 		t.Fatalf("delete=%d %s", rec.Code, rec.Body.String())

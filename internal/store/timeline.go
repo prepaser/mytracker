@@ -227,25 +227,6 @@ func (s *Store) EnqueueTimeline(user, device string, dirtyFrom int64) error {
 	return err
 }
 
-func (s *Store) EnqueueAllTimelines() error {
-	rows, err := s.db.Query(`SELECT user,device,MIN(tst) FROM locations GROUP BY user,device`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var user, device string
-		var from int64
-		if err := rows.Scan(&user, &device, &from); err != nil {
-			return err
-		}
-		if err := s.EnqueueTimeline(user, device, from); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
-}
-
 func (s *Store) ResetTimelines() error {
 	tx, err := s.db.Begin()
 	if err != nil {

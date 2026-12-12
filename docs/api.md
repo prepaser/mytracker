@@ -68,7 +68,7 @@ See [Data transfer and independent verification](data-transfer.md) for export/im
 
 Geofence writes return `400` for malformed input, invalid fields, or the 100-geofence limit, `404` for a missing geofence, and `500` for storage failures. Server errors use the generic `internal error` message.
 
-Settings saves return `400` for invalid fields and `409` when the submitted revision is stale. A post-commit reload failure returns `500` with `error.committed:true` and `error.settings_revision`; retry using that revision. Authentication failures return `401` without navigating away from unsaved inputs.
+Settings saves return `400` for invalid fields and `409` when the submitted revision is stale. Settings, session revocation and any timeline rebuild requests commit together. If queueing fails, the save returns `500` and the submitted revision remains available for retry. Authentication failures return `401` without navigating away from unsaved inputs.
 
 Successful statistics responses calculate the total and status counts from the same database view, including when locations change during the request.
 

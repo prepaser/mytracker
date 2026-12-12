@@ -42,9 +42,6 @@ func TestServiceBuildsQueuedTimeline(t *testing.T) {
 	if segments, _ := st.ListTimeline("u", "d", 0, 0, 10); len(segments) == 0 {
 		t.Fatal("timeline not built")
 	}
-	if err := svc.Reload(); err != nil {
-		t.Fatal(err)
-	}
 	svc.Wake()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -245,20 +242,6 @@ func TestCanceledServiceDoesNotClaim(t *testing.T) {
 	}
 	if n, err := st.TimelineJobCount(); err != nil || n != 1 {
 		t.Fatalf("jobs=%d err=%v", n, err)
-	}
-}
-
-func TestReloadReturnsEnqueueError(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	svc := &Service{st: st, wake: worker.NewSignal()}
-	if err := svc.Reload(); err == nil {
-		t.Fatal("reload hid enqueue error")
 	}
 }
 

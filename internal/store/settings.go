@@ -17,7 +17,7 @@ func (s *Store) LoadSettings() ([]byte, error) {
 	return data, err
 }
 
-func (s *Store) SaveSettings(data []byte, revokeSessions bool) error {
+func (s *Store) SaveSettings(data []byte, revokeSessions, rebuildTimelines bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -31,7 +31,18 @@ func (s *Store) SaveSettings(data []byte, revokeSessions bool) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if rebuildTimelines {
+		if err := enqueueTimelineWhereTx(tx, "1=1"); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if rebuildTimelines {
+		s.publish(Change{Topic: ChangeTimeline, Bulk: true})
+	}
+	return nil
 }
 
 func (s *Store) InitializeSettings(makeSettings func() ([]byte, error)) ([]byte, bool, error) {

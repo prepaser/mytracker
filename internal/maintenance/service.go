@@ -369,7 +369,7 @@ func (s *Service) reconcile() {
 	}
 	for _, kind := range []string{"backup", "retention", "ots_upgrade", "proof_gc", "session_cleanup"} {
 		enabled := kind != "retention" || s.cfg.Snapshot().RetentionDays > 0
-		next := s.initialNext(kind, now)
+		var next int64
 		if job, ok := existing[kind]; ok {
 			next = job.NextRunAt
 			if kind == "backup" {
@@ -391,6 +391,8 @@ func (s *Service) reconcile() {
 			if next == 0 && job.State == "failed" {
 				next = now.Add(s.interval(kind)).Unix()
 			}
+		} else {
+			next = s.initialNext(kind, now)
 		}
 		if _, err := s.store.EnsureMaintenanceJob(kind, enabled, next, now.Unix()); err != nil {
 			slog.Error("schedule maintenance job", "kind", kind, "err", err)

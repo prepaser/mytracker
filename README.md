@@ -13,7 +13,7 @@ Verify exported proof archives with the [standalone browser verifier](https://pr
 - Public share links (read-only map for friends/family)
 - Location export zip for submission (JSONL, CSV, proofs) — streamed, proof-scoped
 - Import from export zip (skips duplicates, restores proofs)
-- Durable stamp job queue with renewable leases, restart recovery, hot worker resize, and persistent retry state
+- Durable stamp job queue with renewable leases, restart recovery, and persistent retry state
 - Durable proof verification queue with renewable leases, request coalescing, and restart recovery
 - Durable maintenance scheduler for backups, retention, OTS upgrades, proof GC, and session cleanup
 - Retention policy, webhook on stamp failure, Prometheus metrics

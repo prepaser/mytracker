@@ -28,6 +28,7 @@
   let streamOpened = false;
   let eventTimer = null;
   let navigationBusy = false;
+  let paginationValid = false;
   let refreshPending = false;
   let stopped = false;
   let identityController = null;
@@ -95,8 +96,8 @@
   }
 
   function syncPagination() {
-    previous.disabled = navigationBusy || pageNumber <= 1;
-    next.disabled = navigationBusy || !nextCursor;
+    previous.disabled = navigationBusy || !paginationValid || pageNumber <= 1;
+    next.disabled = navigationBusy || !paginationValid || !nextCursor;
     pageLabel.textContent = `Page ${pageNumber}`;
   }
 
@@ -123,7 +124,6 @@
   }
 
   async function loadPage({ reset = false, cursor, page, history, automatic = false } = {}) {
-    if (ui.isPaused?.()) return;
     if (automatic && controller) {
       refreshPending = true;
       return;
@@ -135,6 +135,7 @@
       controller?.abort();
     }
     if (reset) {
+      paginationValid = false;
       cursor = '';
       page = 1;
       history = [];
@@ -145,6 +146,11 @@
       cursor ??= currentCursor;
       page ??= pageNumber;
       history ??= previousCursors;
+    }
+    if (ui.isPaused?.()) {
+      syncPagination();
+      if (reset && hasData) setChanged(true, 'Timeline is stale. Sign in and refresh.');
+      return;
     }
     const current = ++sequence;
     const request = controller = new AbortController();
@@ -163,6 +169,7 @@
       nextCursor = typeof data?.next_cursor === 'string' ? data.next_cursor : '';
       pageNumber = page;
       previousCursors = history;
+      paginationValid = true;
       syncPagination();
       updated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
       updated.dataset.stale = 'false';
@@ -193,7 +200,7 @@
       refreshPending = false;
       return;
     }
-    if (pageNumber > 1) {
+    if (paginationValid && pageNumber > 1) {
       refreshPending = false;
       setChanged(true);
       return;
@@ -276,13 +283,13 @@
   refresh.onclick = () => ui.withButton(refresh, () => loadPage({ reset: true }), 'Refreshing');
   changedRefresh.onclick = () => refresh.click();
   previous.onclick = () => {
-    if (navigationBusy || pageNumber <= 1) return;
+    if (navigationBusy || !paginationValid || pageNumber <= 1) return;
     const history = previousCursors.slice(0, -1);
     const cursor = previousCursors[previousCursors.length - 1] || '';
     loadPage({ cursor, page: pageNumber - 1, history });
   };
   next.onclick = () => {
-    if (navigationBusy || !nextCursor) return;
+    if (navigationBusy || !paginationValid || !nextCursor) return;
     loadPage({ cursor: nextCursor, page: pageNumber + 1, history: [...previousCursors, currentCursor] });
   };
 
@@ -291,10 +298,7 @@
     if (!(change?.all || change?.topics?.some(topic => topic === 'timeline' || topic === 'locations'))) return;
     if (change?.all || change?.topics?.includes('locations')) scheduleIdentityRefresh();
     clearTimeout(eventTimer);
-    eventTimer = setTimeout(() => {
-      if (pageNumber === 1) refreshPage();
-      else setChanged(true);
-    }, 150);
+    eventTimer = setTimeout(refreshPage, 150);
   }
 
   fillUsers();

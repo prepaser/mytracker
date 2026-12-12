@@ -78,6 +78,9 @@ func (c *Client) Stamp(ctx context.Context, digest [32]byte) ([]byte, error) {
 		}
 	}
 	if len(seqs) == 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("all ots calendars failed")
 	}
 	file := opentimestamps.File{Digest: digest[:], Sequences: seqs}

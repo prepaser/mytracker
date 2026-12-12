@@ -14,9 +14,7 @@ type ConfigManager interface {
 	InitialPasswordPath() string
 	RemoveInitialPassword() error
 	Update(func(*config.Settings) error) (*config.Config, error)
-	UpdateIfRevision(string, func(*config.Settings) error) (*config.Config, error)
-	UpdateWithSessionRevocation(func(*config.Settings) error) (*config.Config, error)
-	UpdateWithSessionRevocationIfRevision(string, func(*config.Settings) error) (*config.Config, error)
+	UpdateIfRevision(string, config.UpdateOptions, func(*config.Settings) error) (*config.Config, error)
 }
 
 type StampService interface {
@@ -50,7 +48,6 @@ type MaintenanceService interface {
 }
 
 type TimelineService interface {
-	Reload() error
 	Wake()
 	Healthy() bool
 }

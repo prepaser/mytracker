@@ -263,6 +263,23 @@ func (s *Store) StampJobLeaseValid(id int64, owner string, now int64) (bool, err
 	return valid, err
 }
 
+func (s *Store) ReleaseStampJob(j *StampJob) error {
+	now := time.Now().Unix()
+	var locationID int64
+	err := s.db.QueryRow(`UPDATE stamp_jobs SET state='queued',attempts=attempts-1,
+		next_attempt_at=0,lease_owner='',lease_until=0,updated_at=?
+		WHERE id=? AND state='running' AND lease_owner=? AND lease_until>?
+		RETURNING location_id`, now, j.ID, j.LeaseOwner, now).Scan(&locationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return err
+	}
+	s.publish(Change{Topic: ChangeStampJobs, LocationID: locationID})
+	return nil
+}
+
 func (s *Store) FailStampJob(j *StampJob, cause error) (retry bool, err error) {
 	now := time.Now().Unix()
 	msg := SafeJobError(cause)

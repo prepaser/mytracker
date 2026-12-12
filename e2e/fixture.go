@@ -42,5 +42,5 @@ func seed(dir string) error {
 	if err != nil {
 		return err
 	}
-	return st.SaveSettings(data, false)
+	return st.SaveSettings(data, false, false)
 }

@@ -78,6 +78,10 @@ func Run(args []string) int {
 			fmt.Fprintln(os.Stderr, "usage: mytracker export-gpx <file> [--from timestamp --to timestamp --user user --device device] [-config path]")
 			return 2
 		}
+		if err := gpx.ValidateIdentityFilter(*gpxUser, *gpxDevice); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
 		if *gpxFrom < 0 || *gpxTo < 0 {
 			fmt.Fprintln(os.Stderr, "from and to must be nonnegative Unix timestamps")
 			return 2

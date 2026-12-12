@@ -21,7 +21,7 @@ func TestManagerRevisionRejectsStaleUpdate(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.UpdateIfRevision(revision, func(s *config.Settings) error {
+	if _, err := mgr.UpdateIfRevision(revision, config.UpdateOptions{}, func(s *config.Settings) error {
 		s.BackupKeep = 1
 		return nil
 	}); !errors.Is(err, config.ErrRevisionConflict) {
@@ -30,7 +30,7 @@ func TestManagerRevisionRejectsStaleUpdate(t *testing.T) {
 	if got := mgr.Snapshot().BackupKeep; got == 1 {
 		t.Fatal("stale update changed settings")
 	}
-	if _, err := mgr.UpdateWithSessionRevocationIfRevision(revision, func(s *config.Settings) error {
+	if _, err := mgr.UpdateIfRevision(revision, config.UpdateOptions{RevokeSessions: true}, func(s *config.Settings) error {
 		t.Fatal("stale password update callback ran")
 		return nil
 	}); !errors.Is(err, config.ErrRevisionConflict) {
@@ -46,7 +46,7 @@ func TestManagerRevisionChangesAfterUpdate(t *testing.T) {
 	store := seedSettingsStore(t, cfg)
 	mgr := config.NewManager(cfg, store)
 	_, revision := mgr.SnapshotWithRevision()
-	if _, err := mgr.UpdateWithSessionRevocationIfRevision(revision, func(s *config.Settings) error {
+	if _, err := mgr.UpdateIfRevision(revision, config.UpdateOptions{RevokeSessions: true}, func(s *config.Settings) error {
 		s.BackupKeep++
 		return nil
 	}); err != nil {
@@ -77,10 +77,31 @@ func TestManagerRevisionAcceptsEmptyListsAfterSave(t *testing.T) {
 	if updated.SettingsRevision() != revision || snapshot.SettingsRevision() != revision {
 		t.Fatal("config clones changed the committed revision")
 	}
-	if _, err := mgr.UpdateIfRevision(revision, func(s *config.Settings) error {
+	if _, err := mgr.UpdateIfRevision(revision, config.UpdateOptions{}, func(s *config.Settings) error {
 		s.BackupKeep++
 		return nil
 	}); err != nil {
 		t.Fatalf("fresh revision rejected after empty list save: %v", err)
+	}
+}
+
+func TestManagerQueuesTimelineWhenThresholdsChange(t *testing.T) {
+	cfg := managerTestConfig(t)
+	store := seedSettingsStore(t, cfg)
+	mgr := config.NewManager(cfg, store)
+	for _, change := range []func(*config.Settings){
+		func(s *config.Settings) { s.StayRadiusM++ },
+		func(s *config.Settings) { s.StayMinDuration = "11m" },
+		func(s *config.Settings) { s.TripGap = "31m" },
+	} {
+		if _, err := mgr.Update(func(s *config.Settings) error { change(s); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if !store.rebuild {
+			t.Fatal("missing timeline rebuild")
+		}
+	}
+	if _, err := mgr.Update(func(s *config.Settings) error { s.BackupKeep++; return nil }); err != nil || store.rebuild {
+		t.Fatalf("unrelated update: rebuild=%t err=%v", store.rebuild, err)
 	}
 }

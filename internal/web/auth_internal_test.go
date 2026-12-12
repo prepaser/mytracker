@@ -55,7 +55,7 @@ func TestLoginRejectsPasswordChangeDuringRehash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSettings(data, false); err != nil {
+	if err := st.SaveSettings(data, false, false); err != nil {
 		t.Fatal(err)
 	}
 	mgr := &passwordRotatingConfigManager{

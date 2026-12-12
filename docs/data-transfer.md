@@ -112,7 +112,7 @@ GPX import streams every track point through one SQLite transaction. Each point 
 
 The XML parser limits tokens outside track-point contents to 64 KiB, including the `<trkpt>` opening tag. A track point's remaining XML is limited to 256 KiB. Exceeding either limit rejects the whole import.
 
-User and device values must each contain 1-128 valid UTF-8 bytes with no surrounding whitespace or control characters. The web UI and CLI use the same validation, preserving native ZIP compatibility.
+GPX imports require both user and device. Exports allow either filter to be empty to include all values for that field. Each supplied identifier must contain 1-128 valid UTF-8 bytes with no surrounding whitespace or control characters. The web UI and CLI use the same validation.
 
 GPX export bounds must be nonnegative Unix timestamps. Zero leaves that bound open; when both bounds are set, `from` must not exceed `to`. The CLI rejects invalid ranges before opening application data or writing the output file.
 

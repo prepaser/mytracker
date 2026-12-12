@@ -160,21 +160,3 @@ func TestApplySettingsFormChangesPassword(t *testing.T) {
 		t.Fatal("new password hash does not verify")
 	}
 }
-
-func TestTrackingSettingsChanged(t *testing.T) {
-	before := config.Default().Settings
-	if trackingSettingsChanged(before, before) {
-		t.Fatal("unchanged tracking settings reported as changed")
-	}
-	for _, change := range []func(*config.Settings){
-		func(s *config.Settings) { s.StayRadiusM++ },
-		func(s *config.Settings) { s.StayMinDuration = "11m" },
-		func(s *config.Settings) { s.TripGap = "31m" },
-	} {
-		after := before
-		change(&after)
-		if !trackingSettingsChanged(before, after) {
-			t.Fatalf("tracking change was not detected: %+v", after)
-		}
-	}
-}

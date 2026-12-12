@@ -39,13 +39,13 @@ func TestSessionLifecycle(t *testing.T) {
 
 func TestSessionCreationRejectsChangedPassword(t *testing.T) {
 	st := openTestDB(t)
-	if err := st.SaveSettings([]byte(`{"admin_hash":"old"}`), false); err != nil {
+	if err := st.SaveSettings([]byte(`{"admin_hash":"old"}`), false, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateSessionForPassword("before", "old", 100, 200); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSettings([]byte(`{"admin_hash":"new"}`), true); err != nil {
+	if err := st.SaveSettings([]byte(`{"admin_hash":"new"}`), true, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateSessionForPassword("stale", "old", 101, 201); !errors.Is(err, store.ErrSessionNotFound) {

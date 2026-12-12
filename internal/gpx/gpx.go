@@ -229,8 +229,16 @@ func ImportContext(ctx context.Context, r io.Reader, st *store.Store, user, devi
 }
 
 func ValidateIdentity(user, device string) error {
+	return validateIdentity(user, device, false)
+}
+
+func ValidateIdentityFilter(user, device string) error {
+	return validateIdentity(user, device, true)
+}
+
+func validateIdentity(user, device string, optional bool) error {
 	for _, value := range []string{user, device} {
-		if value == "" || len(value) > 128 || value != strings.TrimSpace(value) ||
+		if (!optional && value == "") || len(value) > 128 || value != strings.TrimSpace(value) ||
 			!utf8.ValidString(value) || strings.ContainsFunc(value, unicode.IsControl) {
 			return fmt.Errorf("user and device must contain 1 to 128 UTF-8 bytes without surrounding whitespace or control characters")
 		}

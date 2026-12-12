@@ -71,10 +71,6 @@
       dirty.dataset.dirty = 'true';
       [...settingsForm.elements].filter(input => input.type === 'password').forEach(input => { input.value = ''; });
       if (error.status !== 401 && !ui.isCanceled(error)) {
-        if (error.details?.committed) {
-          settingsForm.elements.settings_revision.value = error.details.settings_revision;
-          settingsForm.elements.regen_pub_pass.checked = false;
-        }
         let notice = document.querySelector('.notice.error');
         if (!notice) {
           notice = document.createElement('div');
@@ -411,7 +407,7 @@
     return ui.withButton(document.getElementById('gpx-import'), async () => {
     const input = document.getElementById('gpx-file');
     if (!input.files.length || !gpxUser.value.trim() || !gpxDevice.value.trim()) { ui.toast('Choose a GPX file and enter user and device', 'error'); return; }
-    const body = new FormData(); body.append('file', input.files[0]); body.append('user', gpxUser.value.trim()); body.append('device', gpxDevice.value.trim());
+    const body = new FormData(); body.append('file', input.files[0]); body.append('user', gpxUser.value); body.append('device', gpxDevice.value);
     try { const result = await ui.request('/api/import/gpx', { method: 'POST', headers: { 'X-CSRF-Token': csrf }, body }); ui.toast(`Imported ${result.imported}; skipped ${result.skipped}`, 'success'); input.value = ''; }
     catch (error) { errorToast(error); }
     }, 'Importing');

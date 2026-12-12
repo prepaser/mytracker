@@ -97,7 +97,7 @@
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
     .submission-actions { border-top: 1px solid var(--line); margin-top: 0; padding-top: 20px; }
     #run-state { margin: 16px 0 0; border-left: 3px solid var(--link); padding: 10px 12px; background: var(--surface); }
-    #run-state[data-kind="error"] { color: var(--danger); border-color: var(--danger); }
+    #run-state[data-kind="error"], #roots-error { color: var(--danger); border-color: var(--danger); }
     .progress-line { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
     progress { flex: 1; min-width: 0; height: 8px; accent-color: var(--text); }
     #progress-count { font-size: 14px; }
@@ -256,7 +256,8 @@
           <div class="settings-fields">
             <div class="field">
               <label for="roots-file">TSA trust roots</label>
-              <input type="file" id="roots-file" accept=".pem,.crt,.cer,.txt,application/x-pem-file" aria-describedby="roots-help">
+              <input type="file" id="roots-file" accept=".pem,.crt,.cer,.txt,application/x-pem-file" aria-describedby="roots-help roots-error">
+              <p id="roots-error" class="help" role="alert" hidden></p>
               <p id="roots-help" class="help">Public PEM bundle, up to 1 MiB. Replaces any embedded trust roots.</p>
             </div>
             <div class="field">
@@ -363,7 +364,7 @@
       <p>Time-Stamping Authority (TSA) checks use the selected trust roots, allowed policies and archived nonce. This verifier does not use the browser or OS certificate store and does not check certificate revocation.</p>
       <p>Offline OTS checks cannot confirm a Bitcoin anchor. Online checks require at least two agreeing providers and the selected confirmation threshold. It does not validate parent links, cumulative chainwork or the full Bitcoin chain. Providers must allow browser CORS requests.</p>
       <p>A timestamp supports that a digest existed by an attested time. It does not authenticate the archive author or establish that the reported location, identity or event time is true. Obtain this verifier and trust roots from sources you trust.</p>
-      <p>Canonical hashing covers user, device, time, coordinates and supported measurements, not every payload field. See the <a href="https://github.com/prepaser/mytracker/blob/main/docs/proofs.md" target="_blank" rel="noopener noreferrer">proof format</a>, <a href="https://www.rfc-editor.org/rfc/rfc3161" target="_blank" rel="noopener noreferrer">RFC 3161</a> and <a href="https://opentimestamps.org/" target="_blank" rel="noopener noreferrer">OpenTimestamps</a>.</p>
+      <p>Canonical hashing covers user, device, time, coordinates and supported measurements, not every payload field. See the <a href="https://github.com/prepaser/mytracker/blob/master/docs/proofs.md" target="_blank" rel="noopener noreferrer">proof format</a>, <a href="https://www.rfc-editor.org/rfc/rfc3161" target="_blank" rel="noopener noreferrer">RFC 3161</a> and <a href="https://opentimestamps.org/" target="_blank" rel="noopener noreferrer">OpenTimestamps</a>.</p>
     </details>
   </main>
   <footer class="service-footer"><div class="footer-content"><span>mytracker</span><span>AGPL-3.0-only</span></div></footer>
@@ -461,7 +462,6 @@
         const messages = {
           archive_type: 'Choose a mytracker proof export ZIP.',
           archive_size_limit: 'Choose a ZIP archive no larger than 64 MiB.',
-          roots_size_limit: 'Choose a public PEM bundle no larger than 1 MiB.',
           invalid_options: 'Review the verification settings and try again.',
           'invalid verification options': 'Review the verification settings and try again.',
           verifier_runtime_failed: 'The verifier could not start. Reopen this file in a current browser and try again.',
@@ -521,17 +521,26 @@
         selectArchive(null);
         archiveInput.focus();
       });
+      const rootsError = document.getElementById('roots-error');
+      function rejectRoots(message) {
+        selectedRoots = null;
+        rootsInput.value = '';
+        inputChanged();
+        document.getElementById('settings').open = true;
+        rootsError.hidden = false;
+        rootsError.textContent = message;
+        rootsInput.focus();
+      }
+      const emptyRoots = 'The trust roots file is empty. Choose a public PEM bundle.';
       rootsInput.addEventListener('change', () => {
         if (activeRun) return;
         selectionRevision += 1;
         selectedRoots = rootsInput.files && rootsInput.files[0] || null;
+        if (selectedRoots?.size === 0) return rejectRoots(emptyRoots);
+        if (selectedRoots?.size > MAX_ROOTS) return rejectRoots('Choose a public PEM bundle no larger than 1 MiB.');
+        rootsError.hidden = true;
+        rootsError.textContent = '';
         inputChanged();
-        if (selectedRoots && selectedRoots.size > MAX_ROOTS) {
-          selectedRoots = null;
-          rootsInput.value = '';
-          updatePolicyState();
-          showNotice('roots_size_limit');
-        }
       });
       for (const control of verifyForm.querySelectorAll('textarea, input:not([type="file"])')) {
         control.addEventListener('input', inputChanged);
@@ -628,6 +637,8 @@
         };
         activeRun = run;
         clearReport();
+        rootsError.hidden = true;
+        rootsError.textContent = '';
         setBusy(true);
         setRunMessage('Reading selected files…', 'info');
         try {
@@ -635,6 +646,11 @@
           if (run.cancelled || activeRun !== run || revision !== selectionRevision) return;
           const roots = rootsFile ? await rootsFile.text() : (embeddedRoots ? defaults.roots_pem : '');
           if (run.cancelled || activeRun !== run || revision !== selectionRevision) return;
+          if (rootsFile && !roots.trim()) {
+            finishRun(run);
+            rejectRoots(emptyRoots);
+            return;
+          }
           run.options.roots_pem = roots;
           if (typeof WORKER_SOURCE !== 'string' || !WORKER_SOURCE.trim()) throw new Error('verifier_runtime_failed');
           run.url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));

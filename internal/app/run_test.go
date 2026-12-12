@@ -48,7 +48,7 @@ func seedSettings(t *testing.T, cfg *config.Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSettings(data, false); err != nil {
+	if err := st.SaveSettings(data, false, false); err != nil {
 		_ = st.Close()
 		t.Fatal(err)
 	}
@@ -306,11 +306,14 @@ func TestOperationalCommands(t *testing.T) {
 	}
 }
 
-func TestGPXExportRejectsInvalidRangesBeforeWriting(t *testing.T) {
+func TestGPXExportRejectsInvalidFiltersBeforeWriting(t *testing.T) {
 	for _, bounds := range [][]string{
 		{"--from", "-1"},
 		{"--to", "-1"},
 		{"--from", "200", "--to", "100"},
+		{"--user", " alice "},
+		{"--device", " "},
+		{"--user", "alice", "--device", "phone\n"},
 	} {
 		t.Run(fmt.Sprint(bounds), func(t *testing.T) {
 			dir := t.TempDir()
@@ -432,7 +435,7 @@ func TestRestoreValidatesRestoredSettingsAndSkipsCurrentSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := targetStore.SaveSettings([]byte(`{"old_invalid_setting":true}`), false); err != nil {
+	if err := targetStore.SaveSettings([]byte(`{"old_invalid_setting":true}`), false, false); err != nil {
 		_ = targetStore.Close()
 		t.Fatal(err)
 	}
@@ -459,7 +462,7 @@ func TestRestoreValidatesRestoredSettingsAndSkipsCurrentSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := badStore.SaveSettings([]byte(`{"unknown_setting":true}`), false); err != nil {
+	if err := badStore.SaveSettings([]byte(`{"unknown_setting":true}`), false, false); err != nil {
 		_ = badStore.Close()
 		t.Fatal(err)
 	}

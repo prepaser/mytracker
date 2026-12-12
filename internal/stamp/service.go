@@ -33,8 +33,6 @@ type Service struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 	wake        *worker.Signal
-	mu          sync.Mutex
-	workers     []context.CancelFunc
 	wg          sync.WaitGroup
 	heartbeat   *worker.Heartbeat
 	verifier    *proofverify.Service
@@ -62,7 +60,7 @@ func New(cfg *config.Manager, st *store.Store) *Service {
 		slog.Error("recover stamp jobs", "err", err)
 	}
 	s.verifier = proofverify.New(cfg, st)
-	s.resize(snap.StampWorkers)
+	s.startWorkers(snap.StampWorkers)
 	s.signal()
 	s.refreshMetrics()
 	return s
@@ -75,37 +73,20 @@ func (s *Service) Process(_ int64, _ [32]byte) {
 
 func (s *Service) Wake() { s.signal() }
 
-func (s *Service) Reload() {
-	s.resize(s.cfg.Snapshot().StampWorkers)
-	s.signal()
-}
-
 func (s *Service) ReloadVerification() {
 	if s.verifier != nil {
 		s.verifier.Reload()
 	}
 }
 
-func (s *Service) resize(n int) {
-	if n < 1 {
-		n = 1
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for len(s.workers) < n {
-		ctx, cancel := context.WithCancel(s.ctx)
-		s.workers = append(s.workers, cancel)
+func (s *Service) startWorkers(n int) {
+	for range max(n, 1) {
 		owner, err := config.RandToken(16)
 		if err != nil {
 			owner = fmt.Sprintf("worker-%d", time.Now().UnixNano())
 		}
 		s.wg.Add(1)
-		go s.worker(ctx, owner)
-	}
-	for len(s.workers) > n {
-		last := len(s.workers) - 1
-		s.workers[last]()
-		s.workers = s.workers[:last]
+		go s.worker(s.ctx, owner)
 	}
 }
 
@@ -221,6 +202,14 @@ func (s *Service) handleJob(ctx context.Context, j *store.StampJob) {
 	}
 	if errors.Is(err, store.ErrLeaseLost) {
 		metrics.StampLease("lost", 1)
+		return
+	}
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		if err := s.store.ReleaseStampJob(j); errors.Is(err, store.ErrLeaseLost) {
+			metrics.StampLease("lost", 1)
+		} else if err != nil {
+			slog.Error("release canceled stamp job", "job_id", j.ID, "err", err)
+		}
 		return
 	}
 	retry, updateErr := s.store.FailStampJob(j, err)

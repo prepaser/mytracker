@@ -34,16 +34,22 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.5 Arial, "Helvetica Neue", sans-serif; }
+    @media screen {
+      body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+    }
     .service-header { color: #fff; background: #173451; border-bottom: 4px solid #527da8; }
-    .service-bar { max-width: 56rem; margin: 0 auto; padding: 8px 32px; display: flex; align-items: center; gap: 20px; }
+    .service-bar { max-width: 56rem; margin: 0 auto; padding: 0 32px; display: flex; align-items: center; gap: 20px; }
     .service-brand { font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
     .service-name { border-left: 1px solid #8b9daf; padding-left: 20px; font-size: 16px; }
-    .service-tools { display: flex; align-items: center; gap: 16px; margin-left: auto; font-size: 14px; }
-    .service-tools a { color: inherit; display: inline-flex; align-items: center; min-height: 44px; }
+    .service-nav { display: flex; gap: 24px; margin-left: auto; }
+    .service-nav a { color: inherit; display: inline-flex; align-items: center; min-height: 60px; text-decoration: none; }
+    .service-nav a[aria-current] { box-shadow: inset 0 -3px #fff; font-weight: 600; }
+    .service-nav a:not([aria-current]):hover { text-decoration: underline; }
+    .service-nav a:focus-visible { outline-offset: -2px; }
     .service-header :focus-visible { outline-color: #fff; }
-    main { max-width: 56rem; margin: 0 auto; padding: 32px; }
+    main { width: 100%; max-width: 56rem; margin: 0 auto; padding: 32px; }
     .page-header { margin-bottom: 12px; }
-    #theme-toggle { color: inherit; border: 0; padding: 8px 0; background: transparent; font-size: 14px; font-weight: 400; }
+    #theme-toggle { color: inherit; border: 0; padding: 0 0 0 20px; background: linear-gradient(#8b9daf, #8b9daf) left center / 1px 24px no-repeat; font-size: 14px; font-weight: 400; }
     #theme-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
     h1 { margin: 0; font-size: 34px; line-height: 1.25; font-weight: 700; letter-spacing: -.5px; }
     h2 { margin: 0 0 16px; font-size: 20px; line-height: 1.4; font-weight: 600; }
@@ -87,6 +93,7 @@
     .trust-summary { margin: 0; font-size: 14px; }
     .trust-summary > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 12px; margin-bottom: 4px; }
     .trust-summary dt { font-weight: 400; color: var(--muted); }
+    #trust-help { margin: 12px 0; padding-left: 12px; border-left: 3px solid var(--link); font-size: 14px; }
     .online-option { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; }
     .online-option label { font-weight: 400; }
     #network-help { margin: 0 0 0 28px; }
@@ -136,9 +143,9 @@
     .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 14px; }
     .page-controls { display: flex; align-items: center; gap: 8px; }
     .empty-row { color: var(--muted); }
-    #method { margin-top: 32px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
-    #method p { margin-bottom: 12px; }
-    .service-footer { border-top: 1px solid var(--line); margin-top: 16px; }
+    #about-view article { max-width: 68ch; }
+    #about-view h2 { margin: 24px 0 8px; }
+    .service-footer { border-top: 1px solid var(--line); margin-top: auto; background: var(--surface); }
     .footer-content { max-width: 56rem; padding: 20px 32px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
     dialog { width: min(48rem, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 2px; background: var(--page); color: var(--text); }
     dialog::backdrop { background: rgb(0 0 0 / 45%); }
@@ -156,10 +163,12 @@
     .print-only { display: none; }
     [hidden] { display: none !important; }
     @media (max-width: 640px) {
-      .service-bar { padding: 4px 16px; gap: 12px; }
+      .service-bar { padding: 0 16px; gap: 16px; flex-wrap: wrap; }
       .service-brand { font-size: 21px; }
       .service-name { display: none; }
-      .service-tools { gap: 12px; }
+      .service-nav { gap: 16px; }
+      .service-nav a { min-height: 52px; }
+      #theme-toggle { padding-left: 12px; }
       main { padding: 24px 16px; }
       h1 { font-size: 28px; }
       #intro { margin-bottom: 20px; }
@@ -191,7 +200,7 @@
       h1 { font-size: 17pt; }
       h2 { font-size: 14pt; }
       .page-header { margin-bottom: 18pt; }
-      .service-header, #verify-form, #intro, .report-actions, #location-results, #method, footer, dialog { display: none !important; }
+      .service-header, #verify-form, #intro, .report-actions, #location-results, footer, dialog { display: none !important; }
       #results { margin-top: 0; border: 0; padding-top: 0; }
       .metadata > div { grid-template-columns: 10rem minmax(0, 1fr); break-inside: avoid; }
       .metadata, .report-note, #report-scope, table { font-size: 10pt; }
@@ -215,36 +224,37 @@
     <div class="service-bar">
       <span class="service-brand">mytracker</span>
       <span class="service-name">Proof verification</span>
-      <div class="service-tools">
-        <a href="https://github.com/prepaser/mytracker" target="_blank" rel="noopener noreferrer">Source code</a>
-        <button type="button" id="theme-toggle">Dark</button>
-      </div>
+      <nav class="service-nav" aria-label="Main">
+        <a href="#verify" aria-current="page">Verify</a>
+        <a href="#about">About</a>
+      </nav>
+      <button type="button" id="theme-toggle">Dark</button>
     </div>
   </header>
-  <main>
+  <main id="verify-view">
     <header class="page-header">
       <h1>Location proof verification</h1>
     </header>
-    <p id="intro">Select an export file to check its integrity and timestamp proofs.</p>
+    <p id="intro">Check the integrity and timestamp proofs of a mytracker export. Your file stays in this browser.</p>
 
     <form id="verify-form" aria-label="Verification inputs" novalidate>
       <section id="drop-area" class="form-section" aria-labelledby="archive-label">
         <h2 id="archive-label" class="section-title"><span class="step-number" aria-hidden="true">1.</span><label for="archive-file">Select an export file</label></h2>
         <input type="file" id="archive-file" accept=".zip,application/zip" aria-describedby="archive-help">
-        <p id="archive-help" class="help">mytracker export ZIP, up to 64 MiB. Files stay in this browser.</p>
+        <p id="archive-help" class="help">Choose a ZIP file or drop it here. Maximum size 64 MiB.</p>
         <div id="archive-meta" hidden>
           <span id="archive-size"></span>
           <button type="button" id="clear-archive">Remove</button>
         </div>
       </section>
 
-      <section class="form-section" aria-labelledby="conditions-title">
+      <section id="conditions" class="form-section" aria-labelledby="conditions-title" hidden>
         <h2 id="conditions-title" class="section-title"><span class="step-number" aria-hidden="true">2.</span>Review verification conditions</h2>
         <dl class="trust-summary">
           <div><dt>Trusted certificates</dt><dd id="roots-state" aria-live="polite"></dd></div>
           <div><dt>Allowed policies</dt><dd id="policy-state"></dd></div>
         </dl>
-        <p id="trust-help" class="help">Needed to confirm the timestamp authority.</p>
+        <p id="trust-help" hidden></p>
         <div class="online-option">
           <input type="checkbox" id="online-check" aria-describedby="network-help">
           <label for="online-check">Check Bitcoin timestamps online</label>
@@ -276,11 +286,11 @@
             </div>
           </div>
         </details>
+        <div class="actions submission-actions">
+          <button type="submit" id="verify-button" class="primary" disabled>Verify archive</button>
+          <button type="button" id="cancel-button" hidden>Cancel</button>
+        </div>
       </section>
-      <div class="actions submission-actions">
-        <button type="submit" id="verify-button" class="primary" disabled>Verify archive</button>
-        <button type="button" id="cancel-button" hidden>Cancel</button>
-      </div>
       <div id="run-state" role="status" aria-live="polite" aria-atomic="true" data-kind="info" hidden><span id="run-message"></span></div>
       <div id="progress-line" class="progress-line" hidden>
         <progress id="run-progress" max="1" value="0" aria-label="Verification progress"></progress>
@@ -358,16 +368,23 @@
       <p class="print-only">Scope limits: TSA certificate revocation and the full Bitcoin chain are not checked.<br>mytracker — https://github.com/prepaser/mytracker</p>
     </section>
 
-    <details id="method">
-      <summary>Method and limitations</summary>
-      <p>This verifier checks a mytracker proof export, including archive entry hashes, canonical location digests and the attached TSA and OTS proofs. Historical verification labels are not accepted as fresh evidence.</p>
-      <p>Time-Stamping Authority (TSA) checks use the selected trust roots, allowed policies and archived nonce. This verifier does not use the browser or OS certificate store and does not check certificate revocation.</p>
-      <p>Offline OTS checks cannot confirm a Bitcoin anchor. Online checks require at least two agreeing providers and the selected confirmation threshold. It does not validate parent links, cumulative chainwork or the full Bitcoin chain. Providers must allow browser CORS requests.</p>
-      <p>A timestamp supports that a digest existed by an attested time. It does not authenticate the archive author or establish that the reported location, identity or event time is true. Obtain this verifier and trust roots from sources you trust.</p>
-      <p>Canonical hashing covers user, device, time, coordinates and supported measurements, not every payload field. See the <a href="https://github.com/prepaser/mytracker/blob/master/docs/proofs.md" target="_blank" rel="noopener noreferrer">proof format</a>, <a href="https://www.rfc-editor.org/rfc/rfc3161" target="_blank" rel="noopener noreferrer">RFC 3161</a> and <a href="https://opentimestamps.org/" target="_blank" rel="noopener noreferrer">OpenTimestamps</a>.</p>
-    </details>
   </main>
-  <footer class="service-footer"><div class="footer-content"><span>mytracker</span><span>AGPL-3.0-only</span></div></footer>
+  <main id="about-view" hidden>
+    <article>
+      <h1 class="page-header">About this verifier</h1>
+      <p>mytracker records locations and requests timestamps for each record. If someone sends you a mytracker export ZIP, this page lets you check the evidence in your browser.</p>
+      <h2>What a timestamp proves</h2>
+      <p>A valid timestamp supports the claim that the recorded data existed by a particular time. It cannot establish who created the archive, where someone was, or whether the reported time was accurate.</p>
+      <h2>How the checks work</h2>
+      <p>The verifier compares the files with the archive manifest and recalculates each record’s SHA-256 digest from the user, device, time, coordinates and supported measurements. It checks the proofs again, independently of earlier reports.</p>
+      <p>A time-stamping authority (TSA) signs the digest. Use a verifier and certificates from sources you trust. The verifier checks the signature, certificate chain, allowed policies and request identifier (nonce). It does not use the system certificate store or check certificate revocation.</p>
+      <p>OpenTimestamps (OTS) links the digest to Bitcoin. Offline checks can confirm that the proof matches the record. To confirm the Bitcoin anchor, at least two online providers must agree and meet the confirmation threshold. The verifier does not validate the full chain.</p>
+      <h2>Privacy</h2>
+      <p>Your ZIP stays in this browser. If you enable online checks, the selected providers see your IP address and block queries. Browser restrictions may prevent those requests.</p>
+      <p><a href="https://github.com/prepaser/mytracker/blob/master/docs/proofs.md" target="_blank" rel="noopener noreferrer">Proof format</a> · <a href="https://www.rfc-editor.org/rfc/rfc3161" target="_blank" rel="noopener noreferrer">RFC 3161</a> · <a href="https://opentimestamps.org/" target="_blank" rel="noopener noreferrer">OpenTimestamps</a></p>
+    </article>
+  </main>
+  <footer class="service-footer"><div class="footer-content"><a href="https://github.com/prepaser/mytracker" target="_blank" rel="noopener noreferrer">Source code</a><span>AGPL-3.0-only</span></div></footer>
 
   <dialog id="detail-dialog" aria-labelledby="detail-title">
     <div class="dialog-head"><h2 id="detail-title">Location details</h2><button type="button" id="close-detail">Close</button></div>
@@ -386,6 +403,7 @@
       const STATUSES = ['verified', 'degraded', 'pending', 'inconclusive', 'invalid', 'error', 'missing', 'unknown'];
       const defaults = DEFAULT_OPTIONS && typeof DEFAULT_OPTIONS === 'object' ? DEFAULT_OPTIONS : {};
       const archiveInput = document.getElementById('archive-file');
+      const conditions = document.getElementById('conditions');
       const rootsInput = document.getElementById('roots-file');
       const dropArea = document.getElementById('drop-area');
       const verifyForm = document.getElementById('verify-form');
@@ -409,6 +427,21 @@
       let activeRun = null;
       let selectionRevision = 0;
 
+      function showView() {
+        const about = location.hash === '#about';
+        document.getElementById('verify-view').hidden = about;
+        document.getElementById('about-view').hidden = !about;
+        document.title = about ? 'About this verifier · mytracker' : 'Location proof verification';
+        for (const link of document.querySelectorAll('.service-nav a')) {
+          if (link.hash === (about ? '#about' : '#verify')) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        }
+        if (about && detailDialog.open) detailDialog.close();
+        window.scrollTo(0, 0);
+      }
+      addEventListener('hashchange', showView);
+      showView();
+
       function splitLines(value) {
         const lines = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/\r?\n/) : [];
         return lines.map(item => String(item).trim()).filter(Boolean);
@@ -425,7 +458,13 @@
         const oids = splitLines(document.getElementById('policy-oids').value);
         document.getElementById('policy-state').textContent = oids.length
           ? oids.join(', ') : 'Not configured';
-        document.getElementById('trust-help').hidden = Boolean((selectedRoots || embeddedRoots) && oids.length);
+        const help = document.getElementById('trust-help');
+        const hasRoots = selectedRoots || embeddedRoots;
+        help.hidden = Boolean(hasRoots && oids.length);
+        if (!help.hidden) {
+          const missing = hasRoots ? 'allowed policies' : oids.length ? 'trusted certificates' : 'trusted certificates and allowed policies';
+          help.textContent = 'Add ' + missing + ' to fully verify the authority’s timestamp.';
+        }
       }
       updatePolicyState();
 
@@ -498,6 +537,7 @@
         if (activeRun) return;
         selectionRevision += 1;
         selectedArchive = null;
+        conditions.hidden = true;
         document.getElementById('archive-meta').hidden = true;
         verifyButton.disabled = true;
         setRunMessage('', 'info');
@@ -505,7 +545,7 @@
           archiveInput.value = '';
           return;
         }
-        if (!file.name.toLowerCase().endsWith('.zip') || file.size > MAX_ARCHIVE) {
+        if (!file.name.toLowerCase().endsWith('.zip') || !file.size || file.size > MAX_ARCHIVE) {
           archiveInput.value = '';
           showNotice(file.size > MAX_ARCHIVE ? 'archive_size_limit' : 'archive_type');
           return;
@@ -513,6 +553,7 @@
         selectedArchive = file;
         document.getElementById('archive-size').textContent = sizeText(file.size);
         document.getElementById('archive-meta').hidden = false;
+        conditions.hidden = false;
         verifyButton.disabled = false;
       }
 

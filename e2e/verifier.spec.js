@@ -107,12 +107,19 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     await page.screenshot({ path: testInfo.outputPath('verifier-intro.png'), fullPage: true });
     const accessibility = await new AxeBuilder({ page }).analyze();
     expect(accessibility.violations.filter(item => ['critical', 'serious'].includes(item.impact))).toEqual([]);
+    await expect(page.locator('#conditions')).toBeHidden();
+    await expect(page.locator('#verify-button')).toBeHidden();
+    await page.locator('#archive-file').setInputFiles(path.join(fixtureDir, 'fixture.zip'));
+    await expect(page.locator('#conditions')).toBeVisible();
     await expect(page.locator('#settings')).not.toHaveAttribute('open', '');
     await page.getByText('Verification settings', { exact: true }).click();
     await expect(page.locator('#settings')).toHaveAttribute('open', '');
-    await page.getByText('Method and limitations', { exact: true }).click();
-    await expect(page.locator('#method')).toContainText('does not validate parent links');
-    await page.getByText('Method and limitations', { exact: true }).click();
+    await page.getByRole('link', { name: 'About' }).click();
+    await expect(page.getByRole('heading', { name: 'About this verifier' })).toBeVisible();
+    await expect(page.locator('#verify-form')).toBeHidden();
+    await page.goBack();
+    await expect(page.locator('#archive-file')).toHaveValue(/fixture\.zip/);
+    await expect(page.locator('#roots-file')).toBeVisible();
     const initialTheme = await page.locator('html').getAttribute('data-theme');
     await page.locator('#theme-toggle').click();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme', initialTheme);
@@ -124,7 +131,6 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     await expect(page.locator('#roots-state')).toHaveText('Not configured');
     await expect(page.locator('#roots-error')).toContainText('trust roots file is empty');
     await page.locator('#roots-file').setInputFiles({ name: 'blank.pem', mimeType: 'text/plain', buffer: Buffer.from(' \n\t') });
-    await page.locator('#archive-file').setInputFiles(path.join(fixtureDir, 'fixture.zip'));
     await page.locator('#verify-button').click();
     await expect(page.locator('#roots-error')).toContainText('trust roots file is empty');
     await expect(page.locator('#roots-file')).toBeFocused();
@@ -140,7 +146,7 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     await expect(page.locator('#roots-state')).not.toContainText('roots.pem');
     await page.locator('#roots-file').setInputFiles(path.join(fixtureDir, 'roots.pem'));
     await page.locator('#policy-oids').fill('1.2.3.4');
-    await page.locator('#archive-file').setInputFiles(path.join(fixtureDir, 'fixture.zip'));
+    await expect(page.locator('#trust-help')).toBeHidden();
     await expect(page.locator('#verify-button')).toBeEnabled();
     await page.locator('#verify-button').click();
 
@@ -178,6 +184,10 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.client);
     await page.screenshot({ path: testInfo.outputPath('verifier.png'), fullPage: true });
 
+    await page.getByRole('link', { name: 'About' }).click();
+    await expect(page.locator('#results')).toBeHidden();
+    await page.getByRole('link', { name: 'Verify', exact: true }).click();
+    await expect(page.locator('#report-file')).toContainText('fixture.zip');
     await page.locator('#new-verification').click();
     await expect(page.locator('#results')).toBeHidden();
     await expect(page.locator('#verify-form')).toBeVisible();
@@ -351,4 +361,7 @@ test('verifier input and action controls fit the mobile first fold', async ({ pa
   expect(fold.drop.bottom).toBeLessThanOrEqual(fold.viewport);
   expect(fold.verify.top).toBeGreaterThanOrEqual(0);
   expect(fold.verify.bottom).toBeLessThanOrEqual(fold.viewport);
+  await page.locator('#clear-archive').click();
+  await expect(page.locator('#conditions')).toBeHidden();
+  await expect(page.locator('#archive-file')).toBeFocused();
 });

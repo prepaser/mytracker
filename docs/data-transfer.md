@@ -96,7 +96,7 @@ go run ./cmd/verifygen -out index.html -tsa-roots tsa-roots.pem -tsa-policy 1.2.
 
 Open the included `index.html` directly in a browser, or serve it as a static file. The generator embeds the Go WebAssembly verifier, its matching runtime, styles, and UI scripts; no mytracker server or companion files are required. `make verifier` regenerates this file from source. `make verifier-test` runs desktop/mobile checks using the existing `e2e` dependencies.
 
-The verifier follows a single-column file-to-result flow: choose an export archive, review the visible trust and online-check policy, run verification, and inspect the report. Verification methods, trust assumptions, and offline/online limits remain available under **Method and limitations** instead of preceding the file input.
+On **Verify**, choose an export ZIP to reveal the verification conditions. Review the trust settings and online checks, then select **Verify archive**. Open **About** to read how the checks work and what the results mean. Switching between views preserves the selected file, settings and report.
 
 After verification, **Print summary** produces a compact report for the whole run. It includes archive and location counts, status counts across all records, the policy actually used, and the verification time. It does not print individual location rows; use the on-screen report or JSON download when record-level details are required.
 

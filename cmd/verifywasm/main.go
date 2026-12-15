@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"sync/atomic"
 	"syscall/js"
 	"time"
@@ -66,7 +68,7 @@ func main() {
 				send(map[string]any{"type": "error", "message": err.Error()})
 				return
 			}
-			send(map[string]any{"type": "result", "report": report})
+			send(map[string]any{"type": "result", "report": report, "archive_sha256": fmt.Sprintf("%x", sha256.Sum256(data))})
 		}()
 		return nil
 	})

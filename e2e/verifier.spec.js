@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -159,6 +160,11 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     await expect(row.locator('td').nth(3).locator('.status')).toHaveText('verified');
     await expect(row.locator('td').nth(4).locator('.status')).toHaveText('pending');
     await expect(page.locator('#report-file')).toContainText('fixture.zip');
+    const archiveSHA256 = createHash('sha256').update(fs.readFileSync(path.join(fixtureDir, 'fixture.zip'))).digest('hex');
+    await expect(page.locator('#report-file-digest')).toHaveText(archiveSHA256);
+    await expect(page.locator('.page-controls')).toBeHidden();
+    await expect(row.locator('td').nth(3)).toBeVisible();
+    await expect(row.locator('td').nth(4)).toBeVisible();
     await expect(page.locator('#report-time')).not.toHaveText('');
     await expect(page.locator('#report-roots')).toContainText(/configured/i);
     await expect(page.locator('#report-oids')).toContainText('1.2.3.4');
@@ -174,6 +180,7 @@ test('standalone verifier checks exported proofs offline', async ({ page }, test
     const download = await downloadEvent;
     const report = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
     expect(statusOf(report.integrity)).toBe('valid');
+    expect(report.archive_sha256).toBe(archiveSHA256);
     expect(statusOf(report.locations[0].tsa)).toBe('verified');
     expect(statusOf(report.locations[0].ots)).toBe('pending');
 
@@ -263,6 +270,7 @@ test('synthetic reports expose status, policy, aggregates, print, and detail sem
   await expect(page.locator('#report-network')).toContainText(/online/i);
   await expect(page.locator('#report-confirmations')).toContainText('6');
   await expect(page.locator('#report-scope')).toContainText(/entire archive.*53 locations/i);
+  await expect(page.locator('.page-controls')).toBeVisible();
 
   const expectedCounts = {
     invalid: [18, 18, 0], degraded: [18, 18, 0], verified: [17, 17, 35],
@@ -276,6 +284,7 @@ test('synthetic reports expose status, policy, aggregates, print, and detail sem
     expect(numbers.map(value => Number(value.trim()))).toEqual(expected);
   }
   await page.locator('#status-filter').selectOption('invalid');
+  await expect(page.locator('.page-controls')).toBeHidden();
   await expect(page.locator('#locations-body tr')).toHaveCount(18);
   await expect(page.locator('#counts-body [data-status="verified"]')).toBeVisible();
 
@@ -295,6 +304,7 @@ test('synthetic reports expose status, policy, aggregates, print, and detail sem
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('#print-report')).toBeHidden();
   await expect(page.locator('#location-results')).toBeHidden();
+  await expect(page.locator('#report-file-digest')).toBeVisible();
   await expect(page.locator('#counts-body [data-status="verified"]')).toBeVisible();
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.emulateMedia({ media: 'screen' });

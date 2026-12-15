@@ -174,13 +174,15 @@
       #intro { margin-bottom: 20px; }
       .form-section { padding: 16px 0; }
       .trust-summary > div, .metadata > div { grid-template-columns: 8rem minmax(0, 1fr); gap: 12px; font-size: 14px; }
-      .digest-cell, .digest-heading { display: none; }
-      #locations-table { min-width: 0; table-layout: fixed; }
-      #locations-table th:nth-child(4), #locations-table td:nth-child(4), #locations-table th:nth-child(5), #locations-table td:nth-child(5) { display: none; }
-      #locations-table th:first-child { width: 28%; }
-      #locations-table th:nth-child(3) { width: 44%; }
-      #locations-table th:last-child { width: 28%; }
-      .detail-action { width: 100%; font-size: 14px; }
+      #locations-table { min-width: 0; }
+      #locations-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      #locations-table .digest-cell { display: none; }
+      #locations-table, #locations-table tbody, #locations-table tr, #locations-table td { display: block; width: 100%; }
+      #locations-table tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+      #locations-table td { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 12px; padding: 3px 0; border: 0; }
+      #locations-table td::before { content: attr(data-label); color: var(--muted); font-family: Arial, "Helvetica Neue", sans-serif; }
+      #locations-table td:last-child { display: block; margin-top: 8px; }
+      .detail-action { font-size: 14px; }
       .pagination { align-items: flex-start; }
       .footer-content { padding: 16px; }
       .evidence-dl { grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -259,7 +261,7 @@
           <input type="checkbox" id="online-check" aria-describedby="network-help">
           <label for="online-check">Check Bitcoin timestamps online</label>
         </div>
-        <p id="network-help" class="help">Providers receive your IP address and block queries.</p>
+        <p id="network-help" class="help">Offline verification cannot confirm a Bitcoin anchor. Online providers receive your IP address and block queries.</p>
 
         <details id="settings">
           <summary>Verification settings</summary>
@@ -310,6 +312,7 @@
       </div>
       <dl class="metadata">
         <div><dt>Archive</dt><dd id="report-file"></dd></div>
+        <div><dt>Archive SHA-256</dt><dd id="report-file-digest" class="mono"></dd></div>
         <div><dt>Checked at (UTC)</dt><dd id="report-time"></dd></div>
       </dl>
 
@@ -463,7 +466,7 @@
         help.hidden = Boolean(hasRoots && oids.length);
         if (!help.hidden) {
           const missing = hasRoots ? 'allowed policies' : oids.length ? 'trusted certificates' : 'trusted certificates and allowed policies';
-          help.textContent = 'Add ' + missing + ' to fully verify the authority’s timestamp.';
+          help.textContent = 'Without ' + missing + ', the authority’s timestamp cannot be fully trusted. Add them in Verification settings.';
         }
       }
       updatePolicyState();
@@ -715,6 +718,7 @@
                 return;
               }
               report = data.report;
+              report.archive_sha256 = data.archive_sha256;
               reportFile = run.file;
               finishRun(run);
               setRunMessage('', 'info');
@@ -778,10 +782,13 @@
         for (const index of filtered.slice(start, start + PAGE_SIZE)) {
           const item = report.locations[index];
           const row = document.createElement('tr');
-          row.append(makeCell(String(item.id), 'mono'));
+          const location = makeCell(String(item.id), 'mono');
+          location.dataset.label = 'Location';
+          row.append(location);
           row.append(makeCell(String(item.digest_sha256 || ''), 'mono digest-cell'));
           for (const key of ['overall', 'tsa', 'ots']) {
             const cell = document.createElement('td');
+            cell.dataset.label = key === 'overall' ? 'Overall' : key.toUpperCase();
             cell.append(statusBadge(item[key]));
             row.append(cell);
           }
@@ -807,6 +814,7 @@
         document.getElementById('page-summary').textContent = filtered.length
           ? (start + 1) + '–' + Math.min(start + PAGE_SIZE, filtered.length) + ' of ' + filtered.length : '0 locations';
         document.getElementById('page-number').textContent = (currentPage + 1) + ' / ' + pageCount;
+        document.querySelector('.page-controls').hidden = pageCount <= 1;
         document.getElementById('previous-page').disabled = currentPage === 0;
         document.getElementById('next-page').disabled = currentPage >= pageCount - 1;
       }
@@ -865,6 +873,7 @@
         document.getElementById('summary-locations').textContent = String(count);
         document.getElementById('summary-entries').textContent = String(report.entries);
         document.getElementById('report-file').textContent = reportFile.name + ' (' + sizeText(reportFile.size) + ')';
+        document.getElementById('report-file-digest').textContent = report.archive_sha256 || 'Not available';
         document.getElementById('report-time').textContent = String(report.generated_at || 'Not available');
         const policy = report.policy;
         document.getElementById('report-roots').textContent = policy.tsa_roots_configured

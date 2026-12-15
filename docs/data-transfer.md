@@ -100,7 +100,7 @@ Open the included `index.html` directly in a browser, or serve it as a static fi
 
 On **Verify**, choose an export ZIP to reveal the verification conditions. Review the trust settings and online checks, then select **Verify archive**. Open **About** to read how the checks work and what the results mean. Switching between views preserves the selected file, settings and report.
 
-After verification, **Print summary** produces a compact report for the whole run. It includes archive and location counts, status counts across all records, the policy actually used, and the verification time. It does not print individual location rows; use the on-screen report or JSON download when record-level details are required.
+After verification, **Print summary** produces a compact report for the whole run. It includes the ZIP's SHA-256 digest, archive and location counts, status counts across all records, the policy actually used, and the verification time. It does not print individual location rows; use the on-screen report or JSON download when record-level details are required. The SHA-256 digest also appears in the JSON report.
 
 Select a current export ZIP and public TSA trust roots. Entry hashes and canonical location digests are checked locally before proof verification. Checksums establish archive consistency, not authenticity, and archived verification results are not accepted as fresh evidence. Browser verification accepts at most 64 MiB compressed and 256 MiB decompressed; use the CLI for larger archives.
 

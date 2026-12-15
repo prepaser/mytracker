@@ -2,9 +2,11 @@
 
 Use native ZIP exports for location records and proofs, GPX for track interchange, and [backup bundles](backups.md) for complete server-state recovery.
 
+Export, import, and location deletion are available on **Data** (`/settings#data`).
+
 ## Native ZIP export
 
-Choose **Settings → Download export**, or use authenticated `GET /api/export`. Optional query parameters are `hours`, `from` (Unix time), and `to` (Unix time).
+Choose **Data → Download export**, or use authenticated `GET /api/export`. Optional query parameters are `hours`, `from` (Unix time), and `to` (Unix time).
 
 The archive is for submission or review, not a server backup:
 

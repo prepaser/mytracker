@@ -296,6 +296,9 @@
     });
   };
 
+  const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+  ui.formatTime = value => dateTime.format(new Date(typeof value === 'number' ? value * 1000 : value));
+
   ui.setUpdated = function () {
     const now = new Date();
     document.querySelectorAll('[data-last-updated]').forEach(node => {
@@ -382,8 +385,13 @@
       });
     };
     const entry = {
-      pause() { if (admin) { disconnected = false; stale = false; clearTimeout(staleTimer); staleTimer = null; source?.close(); } },
-      resume() { if (admin) connect(); }
+      pause() {
+        disconnected = stale = false;
+        clearTimeout(staleTimer);
+        staleTimer = null;
+        source?.close();
+      },
+      resume: connect
     };
     streams.add(entry);
     connect();
@@ -400,7 +408,43 @@
     };
   };
 
+  addEventListener('pagehide', event => {
+    if (event.persisted) streams.forEach(stream => stream.pause());
+  });
+  addEventListener('pageshow', event => {
+    if (event.persisted) streams.forEach(stream => stream.resume());
+  });
+
+  ui.setActiveLink = active => {
+    for (const link of document.querySelectorAll('.nav-links a')) {
+      const current = link === active;
+      link.classList.toggle('active', current);
+      if (current) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+  };
+
+  function initMenu(toggle) {
+    const menu = document.getElementById('nav-menu');
+    const close = () => toggle.setAttribute('aria-expanded', 'false');
+    toggle.onclick = () => toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+    document.addEventListener('click', event => {
+      if (!toggle.contains(event.target)) close();
+    });
+    document.addEventListener('focusin', event => {
+      if (event.target !== toggle && !menu.contains(event.target)) close();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+        close();
+        toggle.focus();
+      }
+    });
+  }
+
   function init() {
+    const toggle = document.getElementById('nav-toggle');
+    if (toggle) initMenu(toggle);
     applyTheme(theme(), false);
     document.querySelectorAll('[data-theme-toggle]').forEach(button => {
       button.onclick = () => applyTheme(theme() === 'dark' ? 'light' : 'dark');

@@ -95,9 +95,11 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 			title = "Location share"
 		}
 		data := map[string]any{
-			"Title":    title,
-			"TileURL":  s.Cfg.Snapshot().TileURL,
-			"TileAttr": s.Cfg.Snapshot().TileAttribution,
+			"Title":     title,
+			"Delay":     link.DelayMinutes,
+			"Precision": link.PrecisionM,
+			"TileURL":   s.Cfg.Snapshot().TileURL,
+			"TileAttr":  s.Cfg.Snapshot().TileAttribution,
 		}
 		page(w, "share.html", data)
 	})

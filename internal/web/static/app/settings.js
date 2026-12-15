@@ -5,8 +5,19 @@
   const formHeaders = { 'X-CSRF-Token': csrf, 'Content-Type': 'application/x-www-form-urlencoded' };
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+  const settingsLayout = document.querySelector('.settings-layout');
+  const dataView = document.getElementById('data-view');
 
-  function selectTab(name, focus = false) {
+  function selectTab(name, focus = false, updateURL = true) {
+    const data = name === 'data';
+    settingsLayout.hidden = data;
+    document.getElementById('save-notices').hidden = data;
+    dataView.hidden = !data;
+    const title = document.getElementById('page-title');
+    title.textContent = data ? 'Data management' : 'Settings';
+    document.title = 'mytracker · ' + title.textContent;
+    ui.setActiveLink(data ? dataLink : settingsLink);
+    if (data) return;
     if (!tabs.some(tab => tab.dataset.tab === name)) name = 'tracking';
     tabs.forEach(tab => {
       const active = tab.dataset.tab === name;
@@ -16,7 +27,8 @@
     });
     panels.forEach(panel => { panel.hidden = panel.dataset.panel !== name; });
     document.getElementById('active-tab').value = name;
-    history.replaceState(null, '', `#${name}`);
+    settingsLink.href = '#' + name;
+    if (updateURL) history.replaceState(null, '', `#${name}`);
   }
 
   tabs.forEach((tab, index) => {
@@ -30,7 +42,20 @@
       if (next != null) { event.preventDefault(); selectTab(tabs[next].dataset.tab, true); }
     };
   });
+  const settingsLink = document.getElementById('nav-settings');
+  const dataLink = document.getElementById('nav-data');
+  dataLink.href = '#data';
+  settingsLink.href = '#tracking';
   selectTab(location.hash.slice(1) || cfg.activeTab);
+  addEventListener('hashchange', () => {
+    const wasData = !dataView.hidden;
+    const name = location.hash.slice(1) || 'tracking';
+    selectTab(name, false, false);
+    if (wasData !== (name === 'data')) {
+      window.scrollTo(0, 0);
+      document.getElementById('page-title').focus({ preventScroll: true });
+    }
+  });
 
   const settingsForm = document.getElementById('settings-form');
   const dirty = document.getElementById('dirty-state');
@@ -38,16 +63,25 @@
   function markDirty(event) {
     if (event.target.form !== settingsForm || !event.target.name || ['csrf', 'active_tab'].includes(event.target.name)) return;
     changed = true;
+    document.querySelector('#save-notices .success')?.remove();
     dirty.textContent = 'Unsaved changes';
     dirty.dataset.dirty = 'true';
   }
   document.addEventListener('input', markDirty, true);
-  settingsForm.addEventListener('input', markDirty);
   let saving = false;
   settingsForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (saving) return;
     if (ui.isPaused?.()) { ui.toast('Sign in to resume before saving settings', 'warning'); return; }
+    const invalid = [...settingsForm.elements].find(control => control.willValidate && !control.validity.valid);
+    if (invalid) {
+      const panel = invalid.closest('[role="tabpanel"]');
+      if (panel) selectTab(panel.dataset.panel);
+      invalid.scrollIntoView({ block: 'center', inline: 'nearest' });
+      invalid.focus({ preventScroll: true });
+      invalid.reportValidity();
+      return;
+    }
     const body = new URLSearchParams(new FormData(settingsForm));
     const controls = [...settingsForm.elements].filter(control => !control.disabled);
     saving = true;
@@ -76,7 +110,7 @@
           notice = document.createElement('div');
           notice.className = 'notice error';
           notice.setAttribute('role', 'alert');
-          document.querySelector('.settings-layout').before(notice);
+          document.getElementById('save-notices').append(notice);
         }
         notice.textContent = `${error.message} Secret fields were cleared; re-enter them if needed.`;
       }
@@ -89,110 +123,12 @@
       }
     }
   });
-  document.addEventListener('invalid', event => {
-    if (event.target.form !== settingsForm) return;
-    const panel = event.target.closest('[role="tabpanel"]');
-    if (panel) selectTab(panel.dataset.panel);
-  }, true);
   if (cfg.saveError) {
     changed = true;
     dirty.textContent = 'Unsaved changes';
     dirty.dataset.dirty = 'true';
   }
   addEventListener('beforeunload', event => { if (changed) event.preventDefault(); });
-
-  const exportHours = document.getElementById('export-hours');
-  const exportLink = document.getElementById('export-link');
-  const updateExport = () => {
-    const hours = exportHours.value;
-    exportLink.href = hours === '0' ? '/api/export' : `/api/export?hours=${hours}`;
-  };
-  exportHours.onchange = updateExport;
-  updateExport();
-
-  function downloadError(frame) {
-    const raw = frame.contentDocument?.body?.textContent?.trim();
-    if (!raw) return null;
-    try {
-      const body = JSON.parse(raw);
-      return body.error || { message: raw };
-    } catch (_) {
-      return { message: raw.slice(0, 240) };
-    }
-  }
-
-  let forwardingDownload = false;
-  const downloads = new Set();
-  function nativeDownload(event) {
-    if (forwardingDownload || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    if (ui.isPaused?.()) {
-      ui.toast('Sign in to resume before downloading', 'warning');
-      return;
-    }
-    const link = event.currentTarget;
-    const id = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
-    const frame = createDownloadFrame(id);
-    const target = link.target;
-    const href = link.getAttribute('href');
-    const url = new URL(link.href);
-    url.searchParams.set('download_id', id);
-    link.href = url.href;
-    link.target = frame.name;
-    forwardingDownload = true;
-    try { link.click(); } finally {
-      forwardingDownload = false;
-      link.setAttribute('href', href);
-      if (target) link.target = target;
-      else link.removeAttribute('target');
-    }
-  }
-
-  function createDownloadFrame(id) {
-    const frame = document.createElement('iframe');
-    frame.name = `download-${id}`;
-    frame.title = '';
-    frame.setAttribute('aria-hidden', 'true');
-    frame.style.cssText = 'position:absolute;width:1px;height:1px;border:0;left:-10000px;top:-10000px';
-    const cookie = `mytracker-download-${id}`;
-    let poll;
-    const cleanup = () => {
-      clearInterval(poll);
-      frame.remove();
-      downloads.delete(cleanup);
-      document.cookie = `${cookie}=; Max-Age=0; Path=/; SameSite=Strict`;
-    };
-    const onLoad = () => {
-      if (frame.contentDocument?.location?.href === 'about:blank') return;
-      const error = downloadError(frame);
-      if (!error) {
-        cleanup();
-        return;
-      }
-      cleanup();
-      if (error.code === 'unauthorized') {
-        ui.toast('Sign in to resume before downloading', 'error');
-        ui.request('/api/sessions', { cache: 'no-store' }).catch(() => {});
-      } else {
-        ui.toast(error.message || 'Download failed', 'error');
-      }
-    };
-    frame.addEventListener('load', onLoad);
-    frame.addEventListener('error', () => {
-      cleanup();
-      ui.toast('Download failed', 'error');
-    }, { once: true });
-    poll = setInterval(() => {
-      if (document.cookie.split('; ').some(value => value === `${cookie}=1`)) cleanup();
-    }, 250);
-    downloads.add(cleanup);
-    document.body.append(frame);
-    return frame;
-  }
-
-  addEventListener('pagehide', () => { downloads.forEach(cleanup => cleanup()); });
-
-  exportLink.addEventListener('click', nativeDownload);
 
   const shareUser = document.getElementById('share-user');
   const shareDevice = document.getElementById('share-device');
@@ -257,7 +193,7 @@
     return ui.request(path, { method, headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
   }
   const errorToast = error => { if (!ui.isCanceled?.(error)) ui.toast(error.message, 'error'); };
-  const time = value => value ? new Date(value * 1000).toLocaleString() : 'Never';
+  const time = value => value ? ui.formatTime(value) : 'Never';
   const cell = (row, label, value, className = '') => {
     const td = row.insertCell(); td.dataset.label = label; td.textContent = value; if (className) td.className = className; return td;
   };
@@ -299,7 +235,9 @@
       shares.forEach(share => {
         const row = body.insertRow();
         cell(row, 'Label', share.label || 'Unlabeled'); cell(row, 'Filter', share.filter);
-        cell(row, 'Hours', `${share.hours}h`); cell(row, 'Expires', share.active ? share.expires : 'Expired');
+        cell(row, 'Hours', `${share.hours}h`);
+        const expires = share.expires === 'never' ? 'Never' : share.expires + ' UTC';
+        cell(row, 'Expires', share.active ? expires : 'Expired');
         const actions = cell(row, 'Actions', '', 'actions');
         if (share.active) actions.append(button('refresh-cw', 'Rotate', async returnFocus => {
           if (!await ui.confirm({ title: 'Rotate share link?', message: 'The old URL will stop working immediately.', confirmLabel: 'Rotate' })) return;
@@ -379,40 +317,6 @@
     catch (error) { errorToast(error); }
   }, 'Revoking');
 
-  document.getElementById('import-form').onsubmit = event => {
-    event.preventDefault();
-    if (!event.currentTarget.reportValidity()) return;
-    return ui.withButton(document.getElementById('import-submit'), async () => {
-    const input = document.getElementById('import-file');
-    if (!input.files.length) { ui.toast('Choose an export ZIP first', 'error'); input.focus(); return; }
-    const body = new FormData(); body.append('file', input.files[0]);
-    try {
-      const result = await ui.request('/api/import', { method: 'POST', headers: { 'X-CSRF-Token': csrf }, body });
-      const cleanupPending = Boolean(result.cleanup_pending);
-      ui.toast(`Imported ${result.imported}; skipped ${result.skipped}; proofs ${result.proofs}${cleanupPending ? '; cleanup pending' : ''}`, cleanupPending ? 'warning' : 'success');
-      input.value = '';
-    } catch (error) { errorToast(error); }
-    }, 'Importing');
-  };
-
-  const gpxUser = document.getElementById('gpx-user');
-  const gpxDevice = document.getElementById('gpx-device');
-  const gpxExport = document.getElementById('gpx-export');
-  function updateGPXExport() { gpxExport.href = `/api/export/gpx?${new URLSearchParams({ user: gpxUser.value, device: gpxDevice.value })}`; }
-  gpxUser.oninput = gpxDevice.oninput = updateGPXExport;
-  gpxExport.addEventListener('click', nativeDownload);
-  document.getElementById('gpx-import-form').onsubmit = event => {
-    event.preventDefault();
-    if (!event.currentTarget.reportValidity()) return;
-    return ui.withButton(document.getElementById('gpx-import'), async () => {
-    const input = document.getElementById('gpx-file');
-    if (!input.files.length || !gpxUser.value.trim() || !gpxDevice.value.trim()) { ui.toast('Choose a GPX file and enter user and device', 'error'); return; }
-    const body = new FormData(); body.append('file', input.files[0]); body.append('user', gpxUser.value); body.append('device', gpxDevice.value);
-    try { const result = await ui.request('/api/import/gpx', { method: 'POST', headers: { 'X-CSRF-Token': csrf }, body }); ui.toast(`Imported ${result.imported}; skipped ${result.skipped}`, 'success'); input.value = ''; }
-    catch (error) { errorToast(error); }
-    }, 'Importing');
-  };
-
   let geofencesController = null;
   let editingGeofence = 0;
   const geofenceField = id => document.getElementById(id);
@@ -476,44 +380,23 @@
     } catch (error) { if (!request.signal.aborted && !ui.isCanceled?.(error) && request === geofencesController) { listError(document.getElementById('geofence-list'), error.message, loadGeofences); ui.toast(error.message, 'error'); } }
     finally { if (request === geofencesController) geofencesController = null; }
   }
-  document.getElementById('geofence-form').onsubmit = event => {
+  document.getElementById('geofence-form').onsubmit = async event => {
     event.preventDefault();
     if (!event.currentTarget.reportValidity()) return;
     const submit = document.getElementById('geofence-create');
-    return ui.withButton(submit, async () => {
-    let value;
-    try { value = readGeofence(); } catch (error) { errorToast(error); return; }
-    try { await jsonRequest(editingGeofence ? 'PATCH' : 'POST', editingGeofence ? `/api/geofences/${editingGeofence}` : '/api/geofences', value); ui.toast(editingGeofence ? 'Geofence updated' : 'Geofence created', 'success'); clearGeofenceForm(); await loadGeofences(); }
-    catch (error) { errorToast(error); }
-    }, 'Saving');
+    if (submit.disabled) return;
+    const id = editingGeofence;
+    try {
+      const value = readGeofence();
+      await ui.withButton(submit, () => jsonRequest(id ? 'PATCH' : 'POST', id ? `/api/geofences/${id}` : '/api/geofences', value), 'Saving');
+      if (editingGeofence === id) clearGeofenceForm();
+      ui.toast(id ? 'Geofence updated' : 'Geofence created', 'success');
+      await loadGeofences();
+    } catch (error) { errorToast(error); }
   };
   document.getElementById('geofence-cancel').onclick = clearGeofenceForm;
 
-  function unix(id) {
-    const value = document.getElementById(id).value;
-    if (!value) return 0;
-    const seconds = Math.floor(new Date(value).getTime() / 1000);
-    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Date must be after 1970-01-01');
-    return seconds;
-  }
-  document.getElementById('delete-form').onsubmit = event => {
-    event.preventDefault();
-    return ui.withButton(document.getElementById('delete-preview'), async () => {
-    try {
-      const from = unix('delete-from'); const to = unix('delete-to');
-      if (!from && !to) { ui.toast('From or To is required', 'error'); return; }
-      if (from && to && from > to) { ui.toast('From must not exceed To', 'error'); return; }
-      const preview = await ui.request(`/api/delete-preview?${new URLSearchParams({ from, to })}`);
-      if (!preview.locations) { ui.toast('No locations match this range', 'info'); return; }
-      const purge = document.getElementById('delete-purge-backups').checked;
-      const oldest = preview.oldest_backup_at ? ` Oldest backup: ${preview.oldest_backup_at}.` : '';
-      const message = `${preview.locations} locations and about ${preview.proofs} proofs will be deleted. ${preview.backups} existing backups remain.${oldest}${purge ? ' Existing backups will be purged after a verified post-delete backup.' : ''}`;
-      if (!await ui.confirm({ title: 'Delete location range?', message, confirmLabel: 'Delete locations', danger: true, requiredText: 'DELETE' })) return;
-      const result = await formRequest('POST', '/api/delete', { from, to, confirm: 'DELETE', purge_backups: purge ? '1' : '0' });
-      ui.toast(`${result.deleted} locations deleted${result.purge_pending ? '; cleanup pending' : ''}`, result.purge_pending ? 'info' : 'success');
-    } catch (error) { errorToast(error); }
-    }, 'Checking');
-  };
+  ui.initData({ csrf, formRequest, errorToast });
 
   const refreshLists = (topics, all = false) => {
     if (topics.includes('shares')) loadShares();
@@ -524,7 +407,8 @@
   const refreshAllLists = () => { loadShares(); loadSessions(); loadGeofences(); scheduleIdentityRefresh(); };
   const stopEvents = ui.stream('/api/events', { onEvent: change => refreshLists(change.topics || [], change.all), onOpen: refreshAllLists, onSafety: refreshAllLists });
   const removeResume = ui.onResume?.(refreshAllLists);
-  addEventListener('pagehide', () => {
+  addEventListener('pagehide', event => {
+    if (event.persisted) return;
     stopped = true;
     removeResume?.();
     stopEvents?.();
@@ -533,9 +417,9 @@
     sharesController?.abort();
     sessionsController?.abort();
     geofencesController?.abort();
-  }, { once: true });
+  });
   loadShares();
   loadSessions();
-	loadGeofences();
+  loadGeofences();
   loadIdentities();
 })();

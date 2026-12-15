@@ -1,6 +1,7 @@
 (function () {
   const cfg = JSON.parse(document.getElementById('cfg').textContent);
   const ui = window.mytrackerUI;
+  const { render, overlay } = window.mytrackerMapControls;
   let identities = Array.isArray(cfg.identities) ? cfg.identities : [];
   const user = document.getElementById('user');
   const device = document.getElementById('device');
@@ -59,6 +60,7 @@
   updatePeriodFields();
 
   const map = L.map('map', { zoomControl: true });
+  new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
   window.mytrackerMap = map;
   L.tileLayer(cfg.tileURL, { maxZoom: 19, attribution: cfg.tileAttr, referrerPolicy: 'strict-origin' }).addTo(map);
   map.setView(cfg.lastLat != null && cfg.lastLon != null ? [cfg.lastLat, cfg.lastLon] : [37.5665, 126.978], cfg.lastLat != null ? 13 : 11);
@@ -132,20 +134,6 @@
       L.circle([x.lat, lon], { radius: x.radius_m, color: '#c48a18', weight: 2, fillOpacity: .08 }).bindTooltip(label).addTo(geofences);
     });
   }
-  function overlay(message, icon = 'info', hide = false, retry) {
-    const state = document.getElementById('map-state');
-    state.hidden = hide;
-    if (!hide) {
-      state.innerHTML = `<i data-lucide="${icon}"${icon === 'loader-circle' ? ' class="spin"' : ''}></i><span></span>`;
-      state.querySelector('span').textContent = message;
-      if (retry) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'icon-button'; button.setAttribute('aria-label', 'Retry track'); button.innerHTML = '<i data-lucide="refresh-cw"></i>';
-        button.onclick = event => ui.withButton(event.currentTarget, retry);
-        state.append(button);
-      }
-    }
-    ui.icons?.(state);
-  }
   function clear() {
     if (line) map.removeLayer(line);
     if (points) map.removeLayer(points);
@@ -172,9 +160,9 @@
     history.replaceState(null, '', `?${persisted}`);
     return params;
   }
-  function proofButton(properties) {
+  function proofButton(properties, time) {
     const box = document.createElement('div');
-    const title = document.createElement('strong'); title.textContent = properties.time;
+    const title = document.createElement('strong'); title.textContent = time;
     const identity = document.createElement('div'); identity.textContent = `${properties.user}/${properties.device}`;
     const proof = document.createElement('div'); proof.textContent = `TSA: ${properties.tsa_status} · OTS: ${properties.ots_status}`;
     const button = document.createElement('button'); button.type = 'button'; button.className = 'popup-action'; button.textContent = 'Proof details';
@@ -182,13 +170,21 @@
     box.append(title, identity, proof, button);
     return box;
   }
-  async function loadTrack() {
+  async function loadTrack({ changed = false } = {}) {
     clearTimeout(debounce);
     refreshPending = false;
     controller?.abort();
     controller = null;
+    if (changed) {
+      clear();
+      display = null;
+      loaded = false;
+      fitPending = true;
+      document.getElementById('info').textContent = 'Loading track';
+      renderGeofences();
+    }
     const params = query();
-    if (!params) { clear(); loaded = false; return; }
+    if (!params) { clear(); display = null; loaded = false; document.getElementById('info').textContent = 'No track loaded'; return; }
     controller = new AbortController();
     const current = controller;
     overlay(loaded ? 'Refreshing track' : 'Loading track', 'loader-circle');
@@ -205,45 +201,27 @@
       if (!feature?.geometry || !feature.geometry.coordinates?.length) {
         display = null;
         renderGeofences();
-        overlay('No locations match these filters', 'map-pin-off'); loaded = true; ui.setUpdated(); return;
+        overlay('No locations match these filters', 'map-pin-off'); loaded = true; return;
       }
-      const styles = getComputedStyle(document.documentElement);
-      display = window.mytrackerMapGeometry.create(feature.geometry, locations, map.getCenter().lng);
-      line = L.featureGroup(display.paths.map(coords => L.polyline(coords, { color: styles.getPropertyValue('--map-line').trim(), weight: 4, opacity: .88 }))).addTo(map);
-      renderGeofences();
-      points = L.layerGroup();
-      const markers = locations.map((item, index) => {
-        const [lat, lon] = display.points[index] || [item.geometry.coordinates[1], item.geometry.coordinates[0]];
-        const endpoint = index === 0 || index === locations.length - 1;
+      ({ line, points, display } = render(map, feature.geometry, locations, (item, index, lastIndex, styles, coordinate, time) => {
+        const [lat, lon] = coordinate || [item.geometry.coordinates[1], item.geometry.coordinates[0]];
+        const endpoint = index === 0 || index === lastIndex;
         const marker = L.circleMarker([lat, lon], { radius: endpoint ? 7 : 4, color: endpoint ? (index === 0 ? '#23844d' : '#c43a42') : styles.getPropertyValue('--map-line').trim(), fillColor: styles.getPropertyValue('--surface').trim(), fillOpacity: .95, weight: 2 })
-          .bindPopup(proofButton(item.properties)).addTo(points);
+          .bindPopup(proofButton(item.properties, time));
         marker.on('popupopen', () => marker.getPopup()?.getElement()?.querySelector('.popup-action')?.focus());
         return marker;
-      });
-      points.addTo(map);
-      markers.forEach((marker, index) => {
-        const element = marker.getElement();
-        if (!element) return;
-        const properties = locations[index].properties || {};
-        element.setAttribute('tabindex', '0');
-        element.setAttribute('role', 'button');
-        element.setAttribute('focusable', 'true');
-        element.setAttribute('aria-label', `Location ${properties.time || index + 1}; open proof details`);
-        element.addEventListener('keydown', event => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          marker.openPopup();
-        });
-      });
+      }));
+      renderGeofences();
       if (initialFitPending || fitPending) {
         map.fitBounds(display.bounds || line.getBounds(), { padding: [40, 40] });
         initialFitPending = false;
         fitPending = false;
       }
-      loaded = true; overlay('', 'info', true); ui.setUpdated();
+      loaded = true; overlay();
     } catch (error) {
       if (current !== controller || ui.isCanceled?.(error)) return;
-      overlay('Track unavailable. Retry to load it.', 'circle-alert', false, loadTrack);
+      if (!loaded) document.getElementById('info').textContent = 'Track unavailable';
+      overlay(line ? 'Track unavailable. Showing the last loaded track.' : 'Track unavailable. Retry to load it.', 'circle-alert', loadTrack);
     } finally {
       if (current === controller) {
         controller = null;
@@ -269,14 +247,15 @@
     fitPending = true;
     loadTrack();
   };
-  hours.onchange = () => { updatePeriodFields(); loadTrack(); };
-  user.onchange = () => { fillDevices(''); loadTrack(); };
-  device.onchange = () => loadTrack();
+  const changeFilters = () => loadTrack({ changed: true });
+  hours.onchange = () => { updatePeriodFields(); changeFilters(); };
+  user.onchange = () => { fillDevices(''); changeFilters(); };
+  device.onchange = changeFilters;
   from.oninput = () => { periodEdited.from = true; };
   to.oninput = () => { periodEdited.to = true; };
-  from.onchange = () => { periodEdited.from = true; if (hours.value === 'custom') loadTrack(); };
-  to.onchange = () => { periodEdited.to = true; if (hours.value === 'custom') loadTrack(); };
-  limit.onchange = () => loadTrack();
+  from.onchange = () => { periodEdited.from = true; if (hours.value === 'custom') changeFilters(); };
+  to.onchange = () => { periodEdited.to = true; if (hours.value === 'custom') changeFilters(); };
+  limit.onchange = changeFilters;
   document.getElementById('filter-toggle').onclick = event => {
     const open = event.currentTarget.getAttribute('aria-expanded') !== 'true';
     event.currentTarget.setAttribute('aria-expanded', String(open));
@@ -303,7 +282,8 @@
     }
   });
   ui.onResume?.(() => { loadTrack(); loadIdentities(); loadGeofences(); });
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', event => {
+    if (event.persisted) return;
     stopped = true;
     refreshPending = false;
     stopStream?.();

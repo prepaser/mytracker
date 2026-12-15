@@ -12,18 +12,11 @@ import (
 )
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	cfg := s.Cfg.Snapshot()
 	st, _ := s.Store.Stats()
-	_, backupAt, _ := store.LatestBackup(cfg.BackupsDir())
-	backupText := "never"
-	if !backupAt.IsZero() {
-		backupText = backupAt.UTC().Format(time.RFC3339)
-	}
 	page(w, "dashboard.html", map[string]any{
 		"Page":      "dashboard",
 		"Stats":     st,
 		"WorkersOK": s.Stamp.Healthy(),
-		"BackupAt":  backupText,
 		"CSRF":      s.csrfToken(r),
 	})
 }

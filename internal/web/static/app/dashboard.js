@@ -35,7 +35,7 @@
     const node = document.getElementById(id);
     if (node) node.textContent = value ?? '0';
   };
-  const time = value => value ? new Date(value * 1000).toLocaleString() : 'Never';
+  const time = value => value ? ui.formatTime(value) : 'Never';
   const cell = (row, label, value, className = '') => {
     const td = row.insertCell();
     td.dataset.label = label;
@@ -66,16 +66,19 @@
     if (retry) td.append(' ', actionButton('refresh-cw', 'Retry', retry));
   }
 
-  function resourceNotice(body, state, message, retry) {
-    const host = body.closest('.table-wrap') || body.parentElement;
+  function resourceNotice(body, message, retry) {
+    const host = body.closest('.table-wrap');
     if (!host) return;
     let notice = host.querySelector(':scope > .resource-state');
+    if (!message) {
+      notice?.remove();
+      return;
+    }
     if (!notice) {
       notice = document.createElement('div');
-      notice.className = 'resource-state';
+      notice.className = 'resource-state resource-stale';
       host.prepend(notice);
     }
-    notice.dataset.state = state;
     notice.replaceChildren();
     notice.append(document.createTextNode(message));
     if (retry) notice.append(' ', actionButton('refresh-cw', 'Retry', retry));
@@ -86,7 +89,7 @@
     if (stale) {
       body.parentElement?.classList.add('is-stale');
       const stamp = cache.get(`${body.id}:updated`);
-      resourceNotice(body, 'stale', `Stale data${stamp ? `; last updated ${time(stamp)}` : ''}`, retry);
+      resourceNotice(body, `Stale data${stamp ? `, last updated ${time(stamp)}` : ''}`, retry);
       return;
     }
     body.replaceChildren();
@@ -96,7 +99,6 @@
     td.className = 'error-state';
     td.append(document.createTextNode(error?.message || 'Unable to load data.'));
     td.append(' ', actionButton('refresh-cw', 'Retry', retry));
-    resourceNotice(body, 'error', error?.message || 'Unable to load data.', retry);
   }
 
   async function resource(key, url, bodyID, colspan, render, extract = result => result?.data) {
@@ -105,7 +107,6 @@
     const hadData = cache.has(key);
     if (!hadData) {
       empty(body, colspan, 'Loading');
-      resourceNotice(body, 'loading', 'Loading data');
     }
     try {
       const result = await latest(key, url);
@@ -114,7 +115,7 @@
       cache.set(`${bodyID}:updated`, Math.floor(Date.now() / 1000));
       body.dataset.state = 'ready';
       body.parentElement?.classList.remove('is-stale');
-      resourceNotice(body, 'ready', `Last updated ${time(cache.get(`${bodyID}:updated`))}`);
+      resourceNotice(body);
       render(data);
       return data;
     } catch (error) {
@@ -135,8 +136,12 @@
     body.replaceChildren();
     providers.forEach(provider => {
       const row = body.insertRow();
-      [provider.provider_id, provider.result, evidence(provider.pow_status, provider.pow_valid), provider.confirmations || 0,
-        `${provider.duration_ms} ms`, time(provider.checked_at)].forEach(value => row.insertCell().textContent = value);
+      cell(row, 'Provider', provider.provider_id);
+      cell(row, 'Result', provider.result);
+      cell(row, 'PoW', evidence(provider.pow_status, provider.pow_valid));
+      cell(row, 'Confirmations', provider.confirmations || 0);
+      cell(row, 'Latency', `${provider.duration_ms} ms`);
+      cell(row, 'Checked', time(provider.checked_at));
     });
   }
 
@@ -168,8 +173,11 @@
     body.replaceChildren();
     runs.forEach(run => {
       const row = body.insertRow();
-      [run.kind, run.trigger, run.result, `${run.duration_ms} ms`, time(run.finished_at)]
-        .forEach(value => row.insertCell().textContent = value);
+      cell(row, 'Task', run.kind);
+      cell(row, 'Trigger', run.trigger);
+      cell(row, 'Result', run.result);
+      cell(row, 'Duration', `${run.duration_ms} ms`);
+      cell(row, 'Finished', time(run.finished_at));
     });
   }
 
@@ -453,7 +461,7 @@
   function updateHealth(status) {
     const issues = [];
     if (!statusLoaded || statusStale) issues.push('status snapshot unavailable');
-    if (!status?.workers?.healthy) issues.push('stamp workers');
+    if (statusLoaded && !status?.workers?.healthy) issues.push('stamp workers');
     if (status?.mqtt?.enabled && !status.mqtt.connected) issues.push('MQTT');
     if ((status?.stamp_jobs?.failed || 0) > 0) issues.push(`${status.stamp_jobs.failed} stamp failures`);
     const proof = status?.proof_verification || {};
@@ -461,10 +469,10 @@
     if ((proof.results?.error || 0) > 0) issues.push(`${proof.results.error} proof errors`);
     if ((proof.results?.missing || 0) > 0) issues.push(`${proof.results.missing} missing proofs`);
     if ((proof.jobs?.failed || 0) > 0) issues.push(`${proof.jobs.failed} verification failures`);
-    if (!proof.worker_healthy) issues.push('verification workers');
-    if (!status?.maintenance?.worker_healthy) issues.push('maintenance worker');
-    if (!status?.timeline?.worker_healthy) issues.push('timeline worker');
-    if (!status?.geofences?.worker_healthy) issues.push('geofence worker');
+    if (statusLoaded && !proof.worker_healthy) issues.push('verification workers');
+    if (statusLoaded && !status?.maintenance?.worker_healthy) issues.push('maintenance worker');
+    if (statusLoaded && !status?.timeline?.worker_healthy) issues.push('timeline worker');
+    if (statusLoaded && !status?.geofences?.worker_healthy) issues.push('geofence worker');
     if ((status?.geofences?.delivery_failures || 0) > 0) issues.push(`${status.geofences.delivery_failures} delivery failures`);
     if ((status?.maintenance?.status?.failed || 0) > 0) issues.push(`${status.maintenance.status.failed} maintenance failures`);
     const backupState = status?.backup?.state;
@@ -482,18 +490,18 @@
     strip.querySelector('strong').textContent = issues.length ? 'Attention required' : 'All core services healthy';
     strip.querySelector('span').textContent = issues.length ? issues.join(' · ') : 'Queues and local workers are operating normally.';
     const actions = document.getElementById('health-actions');
-    if (actions) {
-      actions.replaceChildren();
-      if ((status?.stamp_jobs?.failed || 0) > 0) actions.append(actionButton('triangle-alert', 'Stamp failures', () => document.getElementById('failure-heading')?.scrollIntoView({ behavior: 'smooth' })));
-      if ((proof.results?.invalid || 0) + (proof.results?.error || 0) + (proof.results?.missing || 0) + (proof.jobs?.failed || 0) + staleProofs + policyStaleProofs > 0) actions.append(actionButton('shield-alert', 'Proof quality', () => document.getElementById('proof-heading')?.scrollIntoView({ behavior: 'smooth' })));
-      if ((status?.maintenance?.status?.failed || 0) > 0) actions.append(actionButton('wrench', 'Maintenance', () => document.getElementById('maintenance-heading')?.scrollIntoView({ behavior: 'smooth' })));
-      if ((status?.geofences?.delivery_failures || 0) > 0) actions.append(actionButton('map-pin-x', 'Geofence delivery', () => document.getElementById('geofence-heading')?.scrollIntoView({ behavior: 'smooth' })));
-      if (backupState === 'missing' || backupState === 'invalid') {
-        const backup = document.getElementById('create-backup');
-        if (backup) actions.append(actionButton('database-backup', 'Backup', () => backup.click()));
-      }
-      ui.icons?.(actions);
-    }
+    actions.replaceChildren();
+    const link = (target, label) => {
+      const a = document.createElement('a');
+      a.href = '#' + target;
+      a.textContent = label;
+      actions.append(a);
+    };
+    if (status?.stamp_jobs?.failed) link('failure-heading', 'Stamp failures');
+    if (proof.results?.invalid || proof.results?.error || proof.results?.missing || staleProofs || policyStaleProofs) link('proof-heading', 'Proof checks');
+    if (proof.jobs?.failed) link('verify-queue-heading', 'Verification queue');
+    if (status?.maintenance?.status?.failed || ['missing', 'invalid'].includes(backupState)) link('maintenance-heading', 'Maintenance');
+    if (status?.geofences?.delivery_failures) link('connection-heading', 'Services');
   }
 
   async function loadStatus() {
@@ -509,7 +517,7 @@
       text('ops-workers', status.workers?.healthy ? 'Healthy' : 'Unhealthy');
       text('ops-mqtt', status.mqtt?.enabled ? (status.mqtt.connected ? 'Connected' : 'Disconnected') : 'Disabled');
       text('ops-gc', status.proof_gc?.pending || 0);
-      text('ops-backup', status.backup?.state === 'invalid' ? 'Invalid' : (status.backup?.created_at || 'Never'));
+      text('ops-backup', status.backup?.state === 'invalid' ? 'Invalid' : time(status.backup?.created_at));
       text('ops-timeline', status.timeline?.worker_healthy ? 'Healthy' : 'Unhealthy');
       text('ops-geofence', status.geofences?.worker_healthy ? 'Healthy' : 'Unhealthy');
       text('ops-delivery', status.geofences?.delivery_failures || 0);
@@ -526,16 +534,16 @@
       for (const id of ['proof-providers', 'maintenance-jobs']) {
         const body = document.getElementById(id);
         body.parentElement?.classList.remove('is-stale');
-        resourceNotice(body, 'ready', `Last updated ${time(cache.get('status:updated'))}`);
+        resourceNotice(body);
         cache.set(`${id}:updated`, cache.get('status:updated'));
       }
       reconcileMaintenance(status.maintenance?.jobs || []);
       const statusNode = document.getElementById('status-resource');
       if (statusNode) {
         statusNode.dataset.state = 'ready';
-        statusNode.textContent = `Last updated ${time(Math.floor(Date.now() / 1000))}`;
+        statusNode.textContent = `Last updated ${time(cache.get('status:updated'))}`;
       }
-      updateHealth(status); ui.setUpdated?.();
+      updateHealth(status);
     } catch (error) {
       if (ui.isPaused()) { statusStale = true; updateHealth(cache.get('status') || {}); return; }
       if (ui.isCanceled?.(error) || error.name === 'AbortError') return;
@@ -558,6 +566,31 @@
   const loadMaintenanceRuns = () => resource('runs', '/api/maintenance-runs?limit=10', 'maintenance-runs', 5, renderMaintenanceRuns);
   const loadLocations = () => resource('locations', '/api/locations?limit=30', 'recent-locations', 6, renderLocations);
   const loadGeofenceEvents = () => resource('geofences', '/api/geofence-events?limit=20', 'geofence-events', 4, renderGeofenceEvents, result => result);
+
+  const dashboard = document.getElementById('dashboard-view');
+  const operations = document.getElementById('operations-view');
+  const dashboardLink = document.getElementById('nav-dashboard');
+  const operationsLink = document.getElementById('nav-operations');
+  function showView(event) {
+    const target = document.getElementById(location.hash.slice(1));
+    const showOperations = location.hash === '#operations' || operations.contains(target);
+    operations.hidden = !showOperations;
+    dashboard.hidden = showOperations;
+    const title = document.getElementById('page-title');
+    title.textContent = showOperations ? 'Operations' : 'Dashboard';
+    document.title = 'mytracker · ' + title.textContent;
+    ui.setActiveLink(showOperations ? operationsLink : dashboardLink);
+    if (target?.matches('h2')) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+    } else if (event) {
+      title.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }
+  addEventListener('hashchange', showView);
+  showView();
 
   const loaders = [
     ['status', loadStatus],
@@ -647,7 +680,8 @@
       clearTimeout(debounce); debounce = setTimeout(applyChanges, 150);
     }
   });
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', event => {
+    if (event.persisted) return;
     stopped = true;
     stopBulkRetryTracking();
     automaticPending.clear();

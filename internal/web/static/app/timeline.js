@@ -84,7 +84,7 @@
       const distance = Number(segment.distance_m) || 0;
       const gap = segment.gap_before ? ' · after gap' : '';
       const durationText = duration >= 3600 ? `${(duration / 3600).toFixed(1)} h` : `${Math.round(duration / 60)} min`;
-      return `<article class="data-row timeline-row"><i data-lucide="${stay ? 'map-pin' : 'route'}" aria-hidden="true"></i><div><strong>${stay ? 'Stay' : 'Trip'}</strong><span>${esc(segment.user)} / ${esc(segment.device)}</span></div><div><strong>${esc(new Date(Number(segment.start_tst) * 1000).toLocaleString())}</strong><span>${durationText} · ${(distance / 1000).toFixed(2)} km · ${Number(segment.point_count) || 0} points${gap}</span></div><a class="icon-text-button small" href="${esc(mapLink(segment))}"><i data-lucide="map" aria-hidden="true"></i><span>View on map</span></a></article>`;
+      return `<article class="data-row timeline-row"><i data-lucide="${stay ? 'map-pin' : 'route'}" aria-hidden="true"></i><div><strong>${stay ? 'Stay' : 'Trip'}</strong><span>${esc(segment.user)} / ${esc(segment.device)}</span></div><div><strong>${esc(ui.formatTime(Number(segment.start_tst)))}</strong><span>${durationText} · ${(distance / 1000).toFixed(2)} km · ${Number(segment.point_count) || 0} points${gap}</span></div><a class="icon-text-button small" href="${esc(mapLink(segment))}"><i data-lucide="map" aria-hidden="true"></i><span>View on map</span></a></article>`;
     }).join('');
     renderIcons(list);
   }
@@ -309,7 +309,8 @@
     onSafety: () => { scheduleIdentityRefresh(); onChange({ all: true }); }
   });
   const removeResume = ui.onResume?.(() => { scheduleIdentityRefresh(); onChange({ all: true }); });
-  window.addEventListener('beforeunload', () => {
+  window.addEventListener('pagehide', event => {
+    if (event.persisted) return;
     stopped = true;
     refreshPending = false;
     clearTimeout(eventTimer);

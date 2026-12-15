@@ -7,6 +7,7 @@
 {{template "theme-head" .}}
 <link rel="stylesheet" href="/static/leaflet/leaflet.css">
 <link rel="stylesheet" href="/static/app/app.css">
+<link rel="stylesheet" href="/static/app/map.css">
 </head>
 <body class="map-shell">
 {{template "admin-nav" .}}
@@ -28,7 +29,8 @@
     </div>
   </header>
   <div class="map-canvas">
-    <div id="map" aria-label="Location map"></div>
+    <div id="map" aria-label="Location map" aria-describedby="map-keyboard-help"></div>
+    <p id="map-keyboard-help" class="sr-only">Use arrow keys to move between location points. Press Enter to open details.</p>
     <div class="map-overlay" id="map-state" role="status"><i data-lucide="loader-circle" class="spin"></i><span>Loading track</span></div>
     <div class="map-overlay geofence-state" id="geofence-state" role="alert" hidden></div>
   </div>
@@ -39,6 +41,7 @@
 {{template "common-scripts" .}}
 <script src="/static/leaflet/leaflet.js"></script>
 <script src="/static/app/map-geometry.js"></script>
+<script src="/static/app/map-controls.js"></script>
 <script src="/static/app/verify.js"></script>
 <script src="/static/app/map.js"></script>
 </body>

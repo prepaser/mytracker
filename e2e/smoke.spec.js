@@ -16,6 +16,16 @@ async function ingest(page, device, tst = Math.floor(Date.now() / 1000), lat = 3
   expect(response.ok()).toBeTruthy();
 }
 
+async function openMenu(page) {
+  const menu = page.locator('#nav-toggle');
+  if (await menu.isVisible()) await menu.click();
+}
+
+async function navigate(page, name) {
+  await openMenu(page);
+  await page.locator('.nav-links').getByRole('link', { name, exact: true }).click();
+}
+
 async function signIn(page) {
   await page.goto('/login');
   await page.getByLabel('Password').fill('testpass');
@@ -96,6 +106,13 @@ test('stream failures become stale and throttle safety refresh', async ({ page }
   await expect(page.locator('[data-connection]').first()).toHaveText('Connected');
   expect(await page.evaluate(() => window.testOpens)).toBe(2);
   await page.evaluate(() => window.testStopStream());
+  const reopened = page.waitForRequest(request => request.url().endsWith('/api/events'));
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await reopened;
+  await expect(page.locator('[data-connection]')).toHaveText('Connected');
 });
 
 test('dashboard renders raw geofence event arrays', async ({ page }) => {
@@ -438,6 +455,7 @@ test('dashboard actions remain live and accessible', async ({ page }, testInfo) 
   await accessible(page);
 
   const initialTheme = await page.locator('html').getAttribute('data-theme');
+  await openMenu(page);
   await page.locator('[data-theme-toggle]').first().click();
   const changedTheme = initialTheme === 'dark' ? 'light' : 'dark';
   await expect(page.locator('html')).toHaveAttribute('data-theme', changedTheme);
@@ -459,6 +477,9 @@ test('dashboard actions remain live and accessible', async ({ page }, testInfo) 
   });
   expect(pollingCycle).toBe(false);
 
+  await navigate(page, 'Operations');
+  await expect(page.locator('#recent-locations')).toBeHidden();
+  await accessible(page);
   const backup = page.waitForResponse(response => response.url().endsWith('/api/backups'));
   await page.getByRole('button', { name: 'Create backup' }).click();
   expect((await backup).status()).toBe(202);
@@ -476,6 +497,7 @@ test('dashboard actions remain live and accessible', async ({ page }, testInfo) 
   await failedRetry.click();
   await expect(page.getByText('simulated retry failure')).toBeVisible();
   await page.unroute(/\/api\/stamps\/\d+\/retry$/);
+  await navigate(page, 'Dashboard');
 
   await page.locator('#recent-locations').getByRole('button', { name: 'Details' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Proof verification' });
@@ -519,6 +541,7 @@ test('dashboard tracks retried stamp jobs by location', async ({ page }) => {
     window.EventSource = TestEventSource;
   });
   await page.reload();
+  await navigate(page, 'Operations');
   await expect(page.locator('#failed-jobs').getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20000 });
   expect(failedReads).toBeGreaterThan(0);
   await page.locator('#failed-jobs').getByRole('button', { name: 'Retry' }).click();
@@ -564,6 +587,7 @@ test('dashboard restarts stamp observation after a second retry', async ({ page 
     }
   });
   await page.reload();
+  await navigate(page, 'Operations');
   await expect(page.locator('#failed-jobs').getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20000 });
   await page.locator('#failed-jobs').getByRole('button', { name: 'Retry' }).click();
   await expect.poll(() => observations.length).toBe(1);
@@ -605,6 +629,7 @@ test('dashboard tracks bounded bulk stamp retries without SSE', async ({ page })
     return route.fulfill({ json: { data: { retried: count } } });
   });
   await page.reload();
+  await navigate(page, 'Operations');
   await expect(page.locator('#retry-all')).toBeVisible();
   await page.locator('#retry-all').click();
   await expect(page.getByText('1 failed stamps queued')).toBeVisible();
@@ -685,7 +710,7 @@ test('map refresh preserves viewport and filters', async ({ page }, testInfo) =>
     await route.continue();
   });
 
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await navigate(page, 'Map');
   await expect(page.locator('#map')).toBeVisible();
   if (testInfo.project.name === 'mobile') await page.getByRole('button', { name: 'Toggle filters' }).click();
   await expect(page.getByLabel('Point limit')).toBeVisible();
@@ -724,9 +749,13 @@ test('map refresh preserves viewport and filters', async ({ page }, testInfo) =>
   await expect.poll(() => page.evaluate(() => window.mytrackerMap.getZoom())).toBeGreaterThan(2);
   await page.unroute(/\/api\/track\?/);
 
-  const proofPoint = page.locator('#map [role="button"][aria-label^="Location"]').first();
+  const points = page.locator('#map [role="button"][aria-label^="Location"]');
+  await expect(points.and(page.locator('[tabindex="0"]'))).toHaveCount(1);
+  const proofPoint = points.first();
   await expect(proofPoint).toBeVisible();
   await proofPoint.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(points.nth(1)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Proof details', exact: true })).toBeVisible();
 
@@ -748,6 +777,11 @@ test('map refresh preserves viewport and filters', async ({ page }, testInfo) =>
   if (testInfo.project.name === 'mobile') await page.getByRole('button', { name: 'Toggle filters' }).click();
   await expect(page.getByLabel('Period')).toHaveValue('48');
   await expect(page.getByLabel('Point limit')).toHaveValue('20000');
+  await expect(points.first()).toBeAttached();
+  await page.route('**/api/track?*', route => route.fulfill({ status: 503, json: { error: { message: 'Unavailable' } } }));
+  await page.getByLabel('Period').selectOption('6');
+  await expect(page.locator('#info')).toHaveText('Track unavailable');
+  await expect(points).toHaveCount(0);
   await accessible(page);
   expect(pageErrors).toEqual([]);
 });
@@ -790,7 +824,7 @@ test('timeline loads derived summaries without client errors', async ({ page }, 
   await page.route('**/api/timeline?*', route => route.fulfill({ json: {
     summary: { trips: 0, stays: 0, distance_m: 0, stay_seconds: 0, total_segments: 0 }, segments: null
   } }));
-  await page.getByRole('link', { name: 'Timeline' }).click();
+  await navigate(page, 'Timeline');
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
   await expect(page.locator('body')).toHaveClass(/app-shell/);
   await expect(page.locator('#timeline-summary')).toContainText('Total segments');
@@ -811,9 +845,8 @@ test('settings and share workflows remain accessible', async ({ page, context },
   const shareDevice = `share-${testInfo.project.name}-${Date.now()}`;
   await ingest(page, shareDevice, Math.floor(Date.now() / 1000) - 60, 37.5, 127);
   await ingest(page, shareDevice, Math.floor(Date.now() / 1000), 35.1, 129.1);
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await navigate(page, 'Settings');
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expect(page.locator('#export-link')).toHaveAttribute('href', '/api/export?hours=24');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
@@ -821,6 +854,7 @@ test('settings and share workflows remain accessible', async ({ page, context },
   await page.getByRole('button', { name: 'Reveal and copy' }).click();
   await expect(page.locator('#owntracks-url')).not.toHaveText('Hidden');
   await expect(page.locator('.toast.warning')).toContainText('Copy it manually');
+  await page.locator('.toast.warning').getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.locator('[data-connection]')).toHaveText('Connected');
   await expect(page.locator('.connection-line')).toHaveAttribute('data-state', 'connected');
   const tracking = page.getByRole('tab', { name: 'Tracking' });
@@ -829,13 +863,25 @@ test('settings and share workflows remain accessible', async ({ page, context },
   await expect(page.getByRole('tab', { name: 'Operations' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/#operations$/);
 
+  await tracking.click();
+  const username = page.locator('#pub-user');
+  const savedUser = await username.inputValue();
+  await username.fill('');
   await page.getByRole('tab', { name: 'Proofs' }).click();
   const tsaURL = page.getByLabel('TSA URL');
   const savedTSAURL = await tsaURL.inputValue();
   await tsaURL.fill('');
+  await navigate(page, 'Data');
+  await expect(page.locator('.save-bar')).toBeHidden();
+  await navigate(page, 'Settings');
+  await expect(tsaURL).toBeVisible();
+  await expect(tsaURL).toHaveValue('');
   await page.getByRole('tab', { name: 'Operations' }).click();
   await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByRole('tab', { name: 'Proofs' })).toHaveAttribute('aria-selected', 'true');
+  await expect(username).toBeFocused();
+  await username.fill(savedUser);
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(tsaURL).toBeFocused();
   await tsaURL.fill(savedTSAURL);
   await page.getByRole('tab', { name: 'Operations' }).click();
   await page.getByLabel('Backup interval').fill('not-a-duration');
@@ -853,6 +899,8 @@ test('settings and share workflows remain accessible', async ({ page, context },
   await page.getByRole('button', { name: 'Save settings' }).click();
   await expect(page).toHaveURL(/\/settings\?saved=1#operations$/);
   await expect(page.locator('[data-connection]')).toHaveText('Connected');
+  await navigate(page, 'Data');
+  await expect(page.locator('#export-link')).toHaveAttribute('href', '/api/export?hours=24');
   await page.route(/\/api\/import$/, route => route.fulfill({
     status: 202,
     contentType: 'application/json',
@@ -862,6 +910,7 @@ test('settings and share workflows remain accessible', async ({ page, context },
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.locator('.toast.warning')).toContainText('cleanup pending');
   await page.unroute(/\/api\/import$/);
+  await navigate(page, 'Settings');
   await page.getByRole('tab', { name: 'Proofs' }).click();
   await expect(page.getByLabel('Esplora API URLs, one per line')).toHaveValue(/blockstream\.info/);
 
@@ -874,6 +923,9 @@ test('settings and share workflows remain accessible', async ({ page, context },
   const geofenceRow = page.locator('#geofence-list .data-row').filter({ hasText: geofenceName });
   await expect(geofenceRow).toBeVisible();
   await expect(page.locator('#geofence-list b')).toHaveCount(0);
+  await geofenceRow.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Save geofence' }).click();
+  await expect(page.locator('#geofence-create')).toHaveText('Add geofence');
   let toggleRequest;
   let releaseToggle;
   const toggleReady = new Promise(resolve => { toggleRequest = resolve; });
@@ -987,7 +1039,7 @@ test('settings and share workflows remain accessible', async ({ page, context },
   await sharedPoints.last().focus();
   await shared.keyboard.press('Enter');
   await expect(popup).toHaveCount(1);
-  await expect(popup.locator('strong')).toHaveText('Current');
+  await expect(popup.locator('strong')).toHaveText('Latest location');
   await accessible(shared);
   await shared.screenshot({ path: testInfo.outputPath('share.png') });
   expect(pageErrors).toEqual([]);
@@ -1214,7 +1266,7 @@ test('revoked sessions keep export settings context and pause auth', async ({ br
     try {
       await signIn(owner);
       await signIn(control);
-      await owner.goto('/settings#operations');
+      await owner.goto('/settings#data');
       let exportFailed = false;
       await owner.route('**/api/**', route => {
         const path = new URL(route.request().url()).pathname;
@@ -1232,8 +1284,8 @@ test('revoked sessions keep export settings context and pause auth', async ({ br
       await owner.locator(selector).click();
       expect((await failedDownload).status()).toBe(401);
       exportFailed = true;
-      await expect(owner).toHaveURL(/\/settings#operations$/);
-      await expect(owner.getByRole('heading', { name: 'Settings' })).toBeVisible();
+      await expect(owner).toHaveURL(/\/settings#data$/);
+      await expect(owner.getByRole('heading', { name: 'Data management' })).toBeVisible();
       await expect(owner.locator('#session-notice')).toBeVisible();
       await expect(owner.locator('.toast.error')).toContainText('Sign in to resume');
       expect(await owner.evaluate(() => window.mytrackerUI.isPaused())).toBe(true);
@@ -1248,7 +1300,7 @@ test('revoked sessions keep export settings context and pause auth', async ({ br
 test('export and GPX links produce native attachment downloads', async ({ page }, testInfo) => {
   const device = `download-${testInfo.project.name}-${Date.now()}`;
   await ingest(page, device);
-  await page.goto('/settings#operations');
+  await page.goto('/settings#data');
 
   const zipDownload = await Promise.all([
     page.waitForEvent('download'),
@@ -1267,13 +1319,13 @@ test('export and GPX links produce native attachment downloads', async ({ page }
   expect(gpxDownload.suggestedFilename()).toBe('mytracker.gpx');
   expect(await gpxDownload.path()).toBeTruthy();
   await expectNoDownloadArtifacts(page);
-  await expect(page).toHaveURL(/\/settings#operations$/);
+  await expect(page).toHaveURL(/\/settings#data$/);
 });
 
 test('native attachment downloads do not cancel an overlapping request', async ({ page }, testInfo) => {
   const device = `overlap-${testInfo.project.name}-${Date.now()}`;
   await ingest(page, device);
-  await page.goto('/settings#operations');
+  await page.goto('/settings#data');
 
   let zipStarted = false;
   let releaseZip;

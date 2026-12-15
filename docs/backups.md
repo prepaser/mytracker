@@ -33,7 +33,7 @@ Proof references, manifest entries, and ZIP directory records are processed incr
 
 Configure the backup interval and number to keep in **Settings → Operations**, not in deployment TOML. Defaults are 24 hours and 14 bundles. Old backups are pruned only after a newly created bundle passes verification.
 
-Backup jobs use the persistent maintenance scheduler. Duplicate manual requests coalesce into one follow-up run, and a missed schedule runs once after restart rather than replaying every elapsed interval. The dashboard shows job state and recent runs. `POST /api/backups` queues a job and returns `202`; the HTTP response does not mean the backup has finished.
+Backup jobs use the persistent maintenance scheduler. Duplicate manual requests coalesce into one follow-up run, and a missed schedule runs once after restart rather than replaying every elapsed interval. **Operations** shows job state and recent runs. `POST /api/backups` queues a job and returns `202`; the HTTP response does not mean the backup has finished.
 
 The default local directory is `data/backups/`. With the [supplied systemd layout](../deploy/README.md), it is `/var/lib/mytracker/backups/`. Backup files use mode `0600` and the directory uses `0700`.
 

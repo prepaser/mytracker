@@ -10,7 +10,7 @@
   function badge(text, stale) {
     const el = document.createElement('span');
     el.className = `badge status-${stale ? 'stale' : String(text || 'unknown').toLowerCase()}`;
-    el.textContent = `${text || 'unknown'}${stale ? ' · stale' : ''}`;
+    el.textContent = `${text || 'unknown'}${stale && text !== 'stale' ? ' · stale' : ''}`;
     return el;
   }
 
@@ -21,7 +21,8 @@
     head.className = 'proof-block-head';
     const heading = document.createElement('h3');
     heading.textContent = title;
-    head.append(heading, badge(status, stale));
+    head.append(heading);
+    if (status) head.append(badge(status, stale));
     const dl = document.createElement('dl');
     rows.filter(row => row[1] !== undefined && row[1] !== null && row[1] !== '').forEach(([label, raw]) => {
       const dt = document.createElement('dt');
@@ -40,16 +41,16 @@
     out.append(block('Overall', data.overall, data.tsa_stale || data.ots_stale, [
       ['Location', data.id], ['Payload digest', data.digest], ['Payload', data.payload_ok ? 'Verified' : 'Mismatch']
     ]));
-    if (data.trust_policy) out.append(block('Trust policy', 'configured', false, [
+    if (data.trust_policy) out.append(block('Trust policy', null, false, [
       ['Engine', `v${data.trust_policy.engine_version}`],
-	  ['TSA roots', data.trust_policy.tsa_roots_configured ? 'Configured' : 'System CA only'],
-	  ['TSA policies', data.trust_policy.tsa_policy_configured ? 'Configured' : 'Not configured'],
+      ['TSA roots', data.trust_policy.tsa_roots_configured ? 'Configured' : 'System CA only'],
+      ['TSA policies', data.trust_policy.tsa_policy_configured ? 'Configured' : 'Not configured'],
       ['OTS confirmations', data.trust_policy.ots_min_confirmations],
-	  ['OTS required sources', data.trust_policy.ots_required_sources],
+      ['OTS required sources', data.trust_policy.ots_required_sources],
       ['Revocation checks', 'OCSP/CRL not checked online']
     ]));
     out.append(block('TSA evidence', data.tsa?.result || 'missing', data.tsa_stale, data.tsa ? [
-      ['Generated', data.tsa.tsa_gen_time ? new Date(data.tsa.tsa_gen_time * 1000).toLocaleString() : ''],
+      ['Generated', data.tsa.tsa_gen_time ? ui.formatTime(data.tsa.tsa_gen_time) : ''],
       ['Policy OID', data.tsa.tsa_policy_oid], ['Nonce', data.tsa.tsa_nonce_status],
       ['Policy', data.tsa.tsa_policy_status], ['Trust', data.tsa.tsa_trust_mode],
       ['Signer', data.tsa.tsa_signer_subject], ['Trust anchor', data.tsa.tsa_trust_anchor_fingerprint],
@@ -61,7 +62,7 @@
       ['Provider agreement', data.ots.source_count ? `${data.ots.agreeing_sources}/${data.ots.source_count}` : ''],
       ['Reason', data.ots.error_code]
     ] : [['Reason', 'No stored OTS verification']]));
-    out.append(block('Verification jobs', 'status', false, (data.jobs || []).map(job => [job.kind.toUpperCase(), `${job.state} (attempt ${job.attempts}/${job.max_attempts})`])));
+    if (data.jobs?.length) out.append(block('Verification jobs', null, false, data.jobs.map(job => [job.kind.toUpperCase(), `${job.state} (attempt ${job.attempts}/${job.max_attempts})`])));
   }
 
   ui.createVerificationDialog = function ({ csrf }) {
@@ -70,6 +71,12 @@
     const history = document.getElementById('verify-history');
     const historyState = document.getElementById('verify-history-state');
     const button = document.getElementById('verify-now');
+    const feedback = document.getElementById('verify-feedback');
+    function notify(id, message, kind) {
+      if (!dialog.open || currentID !== id) return ui.toast(message, kind);
+      feedback.textContent = message;
+      feedback.className = kind;
+    }
     const queued = new Map();
     const controllers = new Map();
     let currentID;
@@ -117,7 +124,7 @@
           const kind = document.createElement('strong');
           kind.textContent = run.kind?.toUpperCase() || '';
           const time = document.createElement('time');
-          time.textContent = new Date(run.checked_at * 1000).toLocaleString();
+          time.textContent = ui.formatTime(run.checked_at);
           row.append(kind, badge(run.result), time);
           history.append(row);
         }
@@ -139,7 +146,7 @@
       if (!completed) return;
       queued.delete(id);
       const failed = wanted.some(target => jobs.some(job => job.id === target.id && job.state === 'failed'));
-      ui.toast(failed ? 'Verification job failed' : `Verification complete: ${data.overall}`, failed || ['invalid', 'error', 'missing'].includes(data.overall) ? 'error' : data.overall === 'verified' && !data.tsa_stale && !data.ots_stale ? 'success' : 'warning');
+      notify(id, failed ? 'Verification job failed' : `Verification complete: ${data.overall}`, failed || ['invalid', 'error', 'missing'].includes(data.overall) ? 'error' : data.overall === 'verified' && !data.tsa_stale && !data.ots_stale ? 'success' : 'warning');
     }
 
     async function load(id) {
@@ -183,6 +190,7 @@
       }
       stop();
       currentID = Number(id);
+      feedback.textContent = '';
       dialog.dataset.id = currentID;
       hasEvidence = false;
       lastHistoryKey = '';
@@ -206,10 +214,10 @@
         await ui.withButton(button, async () => {
           const result = await ui.request(`/api/verify/${id}`, { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
           queued.set(id, result.data.jobs || []);
-          ui.toast('Verification queued');
+          notify(id, 'Verification queued', 'info');
           await load(id);
         }, 'Queuing...');
-      } catch (error) { if (!ui.isCanceled(error)) ui.toast(error.message, 'error'); }
+      } catch (error) { if (!ui.isCanceled(error)) notify(id, error.message, 'error'); }
       finally { submitting = false; button.disabled = active; }
     };
     ui.onResume(refresh);

@@ -22,7 +22,7 @@ Backups, retention, OTS upgrades, proof GC, and session cleanup are singleton jo
 
 Proof GC keeps every pending deletion in SQLite. Its `remaining` run value counts entries ready at the current time, while `pending` includes entries deferred by retry backoff. Replacement artifacts are scanned once per GC batch in bounded directory chunks. A transient cleanup error records the error and exponential `next_attempt_at`; it does not spin in a tight loop.
 
-Manual backup and OTS upgrade requests return `202` after enqueueing, not after completion. The dashboard shows job state and recent runs; `/api/maintenance-jobs` and `/api/maintenance-runs` expose the same state. Backup and deletion recovery details are in [Backups and recovery](backups.md).
+Manual backup and OTS upgrade requests return `202` after enqueueing, not after completion. **Operations** shows job state and recent runs; `/api/maintenance-jobs` and `/api/maintenance-runs` expose the same state. Backup and deletion recovery details are in [Backups and recovery](backups.md).
 
 OTS upgrades process a bounded batch with a one-minute wall-time budget. When the budget expires, the successful pass reports `yielded: true` in its summary, retains the cursor and unprocessed failed IDs, and schedules the next pass after one second so other due maintenance can run. Counts that could not be refreshed are omitted from the yielded summary; parent cancellation remains a cancellable worker failure. Unanchored submitted proofs remain pending for a later scheduled pass instead of causing an immediate repeat loop, and transient worker failures use the maintenance job backoff.
 

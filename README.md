@@ -9,7 +9,7 @@ Verify exported proof archives with the [standalone browser verifier](https://pr
 - OwnTracks HTTP endpoint (`POST /pub`) with Basic Auth
 - Optional OwnTracks MQTT subscriber (`owntracks/#`)
 - Per-point TSA and Bitcoin-anchored OpenTimestamps proofs
-- Web dashboard on port `8080` (login, stats, map, verify, settings)
+- Web UI on port `8080` with a dashboard, map, timeline, data management, operations, and settings
 - Public share links (read-only map for friends/family)
 - Location export zip for submission (JSONL, CSV, proofs) — streamed, proof-scoped
 - Import from export zip (skips duplicates, restores proofs)

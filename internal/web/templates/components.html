@@ -5,16 +5,21 @@
   <a class="brand" href="/" aria-label="mytracker dashboard">
     <span class="brand-mark">M</span><span>mytracker</span>
   </a>
-  <nav class="nav-links">
-    <a href="/" aria-label="Dashboard" {{if eq .Page "dashboard"}}class="active" aria-current="page"{{end}}><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
-    <a href="/map" aria-label="Map" {{if eq .Page "map"}}class="active" aria-current="page"{{end}}><i data-lucide="map"></i><span>Map</span></a>
-	<a href="/timeline" aria-label="Timeline" {{if eq .Page "timeline"}}class="active" aria-current="page"{{end}}><i data-lucide="route"></i><span>Timeline</span></a>
-    <a href="/settings" aria-label="Settings" {{if eq .Page "settings"}}class="active" aria-current="page"{{end}}><i data-lucide="settings"></i><span>Settings</span></a>
-  </nav>
-  <div class="nav-footer">
-    <div class="connection-line"><span class="connection-dot" aria-hidden="true"></span><span data-connection>Connecting</span></div>
-    <button type="button" class="icon-text-button theme-toggle" data-theme-toggle><i data-lucide="sun"></i><span>Light theme</span></button>
-    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="icon-text-button" aria-label="Logout"><i data-lucide="log-out"></i><span>Logout</span></button></form>
+  <div class="connection-line"><span class="connection-dot" aria-hidden="true"></span><span data-connection>Connecting</span></div>
+  <button type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu" class="mobile-only"><i data-lucide="menu"></i>Menu</button>
+  <div id="nav-menu">
+    <nav class="nav-links" aria-label="Main">
+      <a id="nav-dashboard" href="/" aria-label="Dashboard" {{if eq .Page "dashboard"}}class="active" aria-current="page"{{end}}><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+      <a href="/map" aria-label="Map" {{if eq .Page "map"}}class="active" aria-current="page"{{end}}><i data-lucide="map"></i><span>Map</span></a>
+      <a href="/timeline" aria-label="Timeline" {{if eq .Page "timeline"}}class="active" aria-current="page"{{end}}><i data-lucide="route"></i><span>Timeline</span></a>
+      <a id="nav-data" href="/settings#data"><i data-lucide="database"></i><span>Data</span></a>
+      <a id="nav-operations" href="/#operations"><i data-lucide="activity"></i><span>Operations</span></a>
+      <a id="nav-settings" href="/settings" aria-label="Settings" {{if eq .Page "settings"}}class="active" aria-current="page"{{end}}><i data-lucide="settings"></i><span>Settings</span></a>
+    </nav>
+    <div class="nav-footer">
+      <button type="button" class="icon-text-button theme-toggle" data-theme-toggle><i data-lucide="sun"></i><span>Light theme</span></button>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="icon-text-button" aria-label="Logout"><i data-lucide="log-out"></i><span>Logout</span></button></form>
+    </div>
   </div>
 </aside>
 {{end}}
@@ -48,7 +53,7 @@
   <div id="verify-state" class="resource-state" role="status" hidden></div>
   <div id="verify-out" class="proof-summary" aria-live="polite"></div>
   <section class="subsection" aria-labelledby="verify-history-title"><h3 id="verify-history-title">Recent checks</h3><div id="verify-history-state" class="resource-state" role="status" hidden></div><div id="verify-history" class="history muted"></div></section>
-  <div class="dialog-actions"><button type="button" id="verify-now" class="btn-primary"><i data-lucide="refresh-cw"></i><span>Reverify</span></button></div>
+  <div class="dialog-actions"><span id="verify-feedback" role="status"></span><button type="button" id="verify-now" class="btn-primary"><i data-lucide="refresh-cw"></i><span>Reverify</span></button></div>
 </dialog>
 {{end}}
 
